@@ -1,0 +1,267 @@
+# herdr-relay
+
+연구실 서버의 [Herdr](https://herdr.dev) AI 코딩 에이전트를 **아이폰 채팅 화면**으로 확인하고 조작하는 셀프호스팅 중계기입니다. 서버는 외부 아웃바운드가 막혀 있고 KAIST KVPN 안에서만 SSH가 열리므로, 라즈베리파이 5(ARM64)가 KVPN 스플릿 터널과 SSH를 유지하면서 폰과 서버 사이를 중계합니다.
+
+![아키텍처](docs/architecture.png)
+
+```
+iPhone PWA ──HTTPS/WSS──▶ Raspberry Pi 5 ──SSH(단일 세션)──▶ Lab server ──▶ herdr agent
+   (Tailscale/Cloudflare)   FastAPI + SQLite(WAL)              (KVPN 안)
+```
+
+## 화면
+
+| 에이전트 목록 | 승인 대기 중인 방 | 승인 후 스트리밍 |
+| --- | --- | --- |
+| ![목록](docs/ui-list.png) | ![승인 대기](docs/ui-chat-blocked.png) | ![승인 후](docs/ui-chat-approved.png) |
+
+모두 `RELAY_MODE=mock`으로 찍은 실제 화면입니다(라이트/다크 테마 자동).
+
+## 무엇을 하는가
+
+- **에이전트 목록**: `herdr agent list`를 읽어 상태 뱃지(`working` · `blocked` · `done` · `idle`)로 보여줍니다. `blocked`가 맨 위에 옵니다.
+- **채팅방**: 에이전트별로 `herdr agent read`의 터미널 출력을 대화처럼 보여주고, 입력창에서 `herdr agent prompt`를 보냅니다.
+- **빠른 키**: `승인(Enter)` · `취소(Esc)` · `중지(Ctrl+C)`를 `herdr agent send-keys`로 보냅니다. 에이전트가 `blocked`이면 승인 버튼이 주황색으로 점등됩니다.
+- **즉시 히스토리**: 모든 대화는 Pi의 SQLite(WAL)에 델타로 저장됩니다. 폰은 서버가 아니라 Pi에서 기록을 읽으므로 KVPN/SSH가 끊겨도 채팅이 바로 열립니다.
+- **온디맨드 폴링**: 폰이 WebSocket으로 보고 있는 방이 있을 때만 `read`를 폴링하고, 클라이언트가 없으면 SSH 명령을 전혀 보내지 않습니다.
+
+## 저장소 구조
+
+```
+herdr-relay/
+├── README.md
+├── .env.example                # 모든 환경변수 템플릿
+├── .gitignore                  # .env, DB, 키 제외
+├── backend/
+│   ├── pyproject.toml          # 패키지/의존성
+│   ├── requirements.txt        # Pi에 설치할 고정 버전
+│   └── app/
+│       ├── config.py           # 설정 + 불변 4-명령 allowlist + 셸 인용
+│       ├── ssh_client.py       # asyncssh 영속 세션/재연결 + MockHerdrTransport
+│       ├── herdr.py            # herdr CLI 래퍼·JSON 파서·델타 계산
+│       ├── db.py               # SQLite WAL, 스냅샷·메시지·이벤트
+│       ├── poller.py           # 활성 WebSocket이 있을 때만 폴링/브로드캐스트
+│       ├── main.py             # REST + WebSocket + PWA 정적 서빙
+│       └── __main__.py         # `python -m app` 실행 진입점
+├── frontend/                   # 빌드 없는 모바일 PWA
+│   ├── index.html · app.js · styles.css
+│   ├── manifest.json · sw.js · icon.svg · icon-180.png
+├── infra/
+│   ├── scripts/setup-pi.sh     # openconnect·vpn-slice·venv 설치
+│   ├── scripts/test-kvpn.sh    # KVPN+SSH+herdr 단발 검증
+│   ├── scripts/kvpn-connect.sh # systemd용 split-tunnel 실행 파일
+│   ├── kvpn.env.example        # /etc/herdr-relay/kvpn.env 템플릿
+│   └── systemd/
+│       ├── kvpn-split.service
+│       └── herdr-relay.service
+├── pytest.ini                  # 테스트 경로/파이썬 경로
+├── tests/                      # 72개 테스트 (Mock 모드, 네트워크 불필요)
+│   ├── test_herdr_allowlist.py
+│   ├── test_delta_sync.py
+│   └── test_api_ws.py
+└── docs/
+    ├── architecture.png
+    └── ui-*.png                # 실제 화면 캡처
+```
+
+## 빠른 시작 — 서버 없이 Mock 모드
+
+Python 3.10+ 이면 노트북에서 전체 UI를 바로 볼 수 있습니다.
+
+```bash
+cd projects/herdr-relay
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+
+cp .env.example .env
+# .env 에서 RELAY_MODE=mock 로 바꾸거나, 아래처럼 환경변수로 실행
+RELAY_MODE=mock .venv/bin/uvicorn --app-dir backend app.main:app --host 127.0.0.1 --port 8787
+# 또는: cd backend && RELAY_MODE=mock ../.venv/bin/python -m app   (.env의 HOST/PORT 사용)
+```
+
+브라우저에서 <http://127.0.0.1:8787/frontend/> 를 엽니다. 가짜 에이전트 4개(`reviewer` 작업 중, `builder` 승인 대기, `docs` 완료, `w2:p1` 대기)가 뜨고, 승인/취소/중지를 누르면 상태가 바뀌며 출력이 한 줄씩 흘러갑니다.
+
+```bash
+curl -s localhost:8787/api/health | python3 -m json.tool
+```
+
+## 라즈베리파이 5 설치
+
+### 1) OS 준비
+
+64비트 Raspberry Pi OS Lite 권장. 유선 LAN, 5V/5A PD 전원, 그리고 **고정 IP 또는 Tailscale** 중 하나를 준비합니다.
+
+```bash
+git clone <this-repo> ~/herdr-relay      # 또는 파일 복사
+sudo bash ~/herdr-relay/infra/scripts/setup-pi.sh
+```
+
+`setup-pi.sh`가 설치하는 것: `openconnect`, `vpn-slice`, `python3-venv`, `sqlite3`, `iproute2`, `openssh-client`, 그리고 `~/herdr-relay/.venv`에 백엔드 의존성. ARM64에서 Ivanti 공식 리눅스 클라이언트는 동작하지 않지만 `openconnect --protocol=pulse`는 ARM64를 지원합니다.
+
+### 2) 설정
+
+```bash
+cp ~/herdr-relay/.env.example ~/herdr-relay/.env
+nano ~/herdr-relay/.env
+```
+
+핵심 값:
+
+| 변수 | 설명 |
+| --- | --- |
+| `RELAY_MODE` | `ssh` (실서버) 또는 `mock` |
+| `KVPN_HOST` / `KVPN_USER` | `kvpn.kaist.ac.kr`, KAIST 계정 |
+| `LAB_SUBNETS` | 연구실 서버 대역만 터널링 (예: `10.10.0.0/16`) |
+| `SSH_HOST` / `SSH_USER` / `SSH_PORT` | 연구실 서버 접속 정보 |
+| `SSH_KEY_PATH` | Pi의 개인키 경로 (비밀번호 없는 키 권장) |
+| `SSH_KNOWN_HOSTS` | 호스트 키 검증용 known_hosts (첫 테스트 후 반드시 설정) |
+| `HERDR_BIN` | 보통 `herdr`. PATH에 없으면 절대경로(예: `/home/lab/.local/bin/herdr`). `~`는 셸에서 확장되지 않으므로 쓰지 않습니다 |
+| `RELAY_TOKEN` | 터널로 노출할 때 켜는 공유 비밀값 |
+
+KVPN 비밀번호는 `.env`가 아니라 root 전용 파일에 둡니다.
+
+```bash
+sudo install -d -m 0700 /etc/herdr-relay
+sudo install -m 0600 ~/herdr-relay/infra/kvpn.env.example /etc/herdr-relay/kvpn.env
+sudoedit /etc/herdr-relay/kvpn.env      # KVPN_PASSWORD 채우기
+```
+
+### 3) KVPN 스플릿 터널 검증
+
+단발 스크립트가 `openconnect → vpn-slice → ssh → herdr agent list`를 한 번에 확인합니다.
+
+```bash
+sudo bash ~/herdr-relay/infra/scripts/test-kvpn.sh
+```
+
+성공하면 `herdr agent list`의 JSON이 그대로 출력됩니다. 여기서 막히면 systemd를 켜기 전에 아래를 확인하세요.
+
+- **2차 인증/인증서**: KVPN이 OTP나 인증서를 요구하면 `--non-interactive`로는 붙지 않습니다. `openconnect --protocol=pulse --user=<id> https://kvpn.kaist.ac.kr`로 대화형 접속해 요구사항을 확인하고, 인증서 기반이면 `--certificate`/`--sslkey`, OTP면 `--token-mode` 옵션을 `kvpn-connect.sh`에 추가합니다.
+- **서브넷**: `LAB_SUBNETS`가 연구실 서버 대역과 다르면 `ip route get <SSH_HOST>`가 터널을 가리키지 않습니다.
+- **DNS**: 서버를 호스트명으로 접속한다면 `vpn-slice`의 `--dns` 옵션이나 `/etc/hosts` 고정을 사용합니다.
+
+### 4) systemd
+
+```bash
+sudo cp ~/herdr-relay/infra/systemd/kvpn-split.service /etc/systemd/system/
+sudo cp ~/herdr-relay/infra/systemd/herdr-relay.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kvpn-split.service
+sudo systemctl enable --now herdr-relay.service
+systemctl status herdr-relay kvpn-split --no-pager
+journalctl -u herdr-relay -f
+```
+
+`herdr-relay.service`는 `127.0.0.1:8787`에만 바인딩하고(uvicorn 워커는 1개 — SQLite와 단일 SSH 세션을 공유하므로 `--workers`를 늘리지 마세요), `data/`만 쓰기 가능하게 두는 하드닝이 들어 있습니다. 서비스 사용자(`pi`)와 경로가 다르면 유닛의 `User`, `WorkingDirectory`, `ExecStart`, `ReadWritePaths`를 수정하세요.
+
+### 5) 아이폰에서 접속
+
+**Tailscale (가장 간단)**
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+```
+
+아이폰에 Tailscale 앱을 설치하고 같은 계정으로 로그인한 뒤 `http://<pi-tailscale-ip>:8787/frontend/`를 엽니다. 사설망이라 HTTPS 인증서는 없지만, PWA 설치는 Safari의 **공유 → 홈 화면에 추가**로 됩니다. (iOS는 HTTP에서도 standalone 실행은 허용하지만, service worker는 보안 컨텍스트가 필요해 HTTPS에서만 동작합니다.)
+
+**Cloudflare Tunnel + Access (HTTPS, 외부에서도)**
+
+```bash
+# Pi (arm64)
+curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb -o cloudflared.deb
+sudo dpkg -i cloudflared.deb
+cloudflared tunnel login
+cloudflared tunnel create herdr-relay
+# ~/.cloudflared/config.yml
+#   tunnel: <id>
+#   credentials-file: /home/pi/.cloudflared/<id>.json
+#   ingress:
+#     - hostname: herdr.example.com
+#       service: http://127.0.0.1:8787
+#     - service: http_status:404
+cloudflared tunnel route dns herdr-relay herdr.example.com
+sudo cloudflared service install
+```
+
+Cloudflare Access 정책으로 본인 이메일만 허용하고, `.env`의 `RELAY_TOKEN`도 함께 켜세요. 토큰을 켜면 `/api`는 `X-Relay-Token`(또는 `?token=`)이, WebSocket은 `?token=`이 필요합니다.
+
+```bash
+# 예: 토큰이 있을 때
+curl -H "X-Relay-Token: $RELAY_TOKEN" https://herdr.example.com/api/health
+```
+
+PWA는 URL에 `?token=...`을 한 번 붙여 열면 localStorage에 저장하고 이후 요청에 자동으로 실어 보냅니다.
+
+## herdr CLI가 필요한 것
+
+이 중계기는 `herdr` CLI의 다음 네 명령만 사용합니다.
+
+```bash
+herdr agent list
+herdr agent read <name|w1:p2> --source recent-unwrapped --lines 200
+herdr agent prompt <name|w1:p2> "<text>"
+herdr agent send-keys <name|w1:p2> enter|esc|ctrl+c
+```
+
+- `herdr agent list`의 JSON은 `{"result":{"agents":[{...}]}}` 형태이며, `name`이 없는 에이전트는 `pane_id`(예: `w1:p2`)로 식별합니다. 이 중계기도 같은 규칙을 씁니다.
+- SSH 사용자는 **herdr 서버를 실행 중인 사용자와 같아야** 합니다. herdr는 사용자별 로컬 소켓을 사용합니다.
+- **herdr vs hc**: herdr.dev의 새 앱은 `herdr-core`/`hc` 계열 CLI를 함께 제공합니다. 연구실에 `herdr` 대신 `hc`만 있다면 서버에서 `hc agent list`가 같은 JSON을 내는지 먼저 확인하세요. 같다면 `.env`의 `HERDR_BIN=hc`로 바꾸면 되고, 명령 체계가 다르면 이 저장소의 `config.py`/`herdr.py` 네 명령 부분만 맞춰 주면 됩니다. (현재 코드는 `herdr` CLI 기준으로 검증되어 있습니다.)
+- `herdr prompt`는 에이전트가 이미 `blocked`이면 `agent_blocked`를 돌려주고 입력을 보내지 않습니다. 이때 UI는 409를 받아 “승인/취소를 먼저 누르세요”를 표시합니다.
+
+## API
+
+| Method | Path | 설명 |
+| --- | --- | --- |
+| GET | `/api/health` | 모드, DB(WAL) 상태, 폴러 카운터, allowlist. `?probe=1`이면 실제 `herdr` 왕복까지 확인 |
+| GET | `/api/agents` | 캐시된 에이전트 목록(blocked 우선). `?refresh=true`면 herdr 재조회 |
+| POST | `/api/refresh` | 목록 강제 갱신 |
+| GET | `/api/agents/{id}/messages?limit=200&before_id=` | SQLite 히스토리(오래된→새 순) |
+| POST | `/api/agents/{id}/prompt` | `{"text":"..."}` → `herdr agent prompt` |
+| POST | `/api/agents/{id}/keys` | `{"key":"approve\|cancel\|stop"}` → `herdr agent send-keys` |
+| WS | `/ws/agents` | 접속 즉시 `{"type":"agents"}`, 상태 변화 시 갱신 |
+| WS | `/ws/agents/{id}` | 접속 즉시 `{"type":"history"}`, 이후 `message` · `agent` · `error` |
+
+WebSocket 프레임은 모두 JSON이고, 클라이언트가 `"ping"`을 보내면 `{"type":"pong"}`이 돌아옵니다. 25초마다 핑을 보내면 중간 NAT/프록시가 유휴 연결을 끊지 않습니다.
+
+## 보안 모델
+
+- **명령은 4개뿐**: `list`, `read`, `prompt`, `send-keys`. 이 집합은 `config.py`의 `frozenset`으로 고정되어 있고 환경변수로 늘릴 수 없습니다. 셸 실행 경로 자체가 없습니다.
+- **모든 인자는 `shlex.quote`**: 에이전트 이름/텍스트에 `$(...)`, `;`, 백틱, 공백이 들어와도 원격에서는 하나의 argv로만 전달됩니다.
+- **타깃 검증**: `[a-z][a-z0-9_-]{0,31}` 또는 `w1:p2` 형식만 허용합니다.
+- **키 검증**: `enter`, `esc`, `ctrl+c`만 허용합니다.
+- **SSH**: 키 기반 인증 권장. 첫 테스트 뒤 `SSH_KNOWN_HOSTS`를 설정해 호스트 키를 고정하세요. (미설정 시 편의를 위해 검증을 끕니다 — 신뢰할 수 있는 망에서만.)
+- **노출**: 기본 바인딩은 `127.0.0.1`. 외부 노출은 Tailscale 또는 Cloudflare Access 뒤에서만 하고, `RELAY_TOKEN`을 함께 켜세요.
+- **비밀값 분리**: `.env`(환경변수)와 `/etc/herdr-relay/kvpn.env`(KVPN 비밀번호)는 `.gitignore`로 제외되고, systemd 유닛은 root 전용 파일을 읽습니다.
+
+## 문제 해결
+
+| 증상 | 확인 |
+| --- | --- |
+| `/api/health`는 200인데 에이전트가 없음 | `journalctl -u herdr-relay -n 50`; `poller.last_error` 확인. SSH 사용자가 herdr 서버 사용자와 같은지 |
+| `herdr: command not found` | 연구실 서버에서 `command -v herdr`; PATH가 비대화형 SSH에 없으면 `HERDR_BIN=/home/<user>/.local/bin/herdr`처럼 절대경로 |
+| 승인 버튼을 눌러도 반응 없음 | 에이전트가 정말 `blocked`인지 `herdr agent read --source visible`로 확인. `send-keys`는 herdr가 키를 검증하므로 실패 시 502와 코드가 옵니다 |
+| KVPN이 30초마다 재시작 | `journalctl -u kvpn-split -f`; 2차 인증/인증서 요구 여부, `LAB_SUBNETS` 오타 |
+| 폰에서 WebSocket이 자꾸 끊김 | HTTPS/WSS인지, 리버스 프록시가 업그레이드를 허용하는지, `RELAY_TOKEN`이 WS URL에 붙었는지 |
+| 히스토리가 두 번 보임 | `dedupe_key`와 델타 계산이 막지만, DB 파일을 지우지 않고 서버를 재시작하면 이어집니다. `data/herdr-relay.db*`를 지우면 새로 시작 |
+
+## 테스트
+
+```bash
+cd projects/herdr-relay
+.venv/bin/python -m pytest -v
+```
+
+- `test_herdr_allowlist.py` — 허용된 4개 명령만 통과, 셸 인젝션/타깃/키 거부, SSH 명령 조립, 끊김 후 재연결
+- `test_delta_sync.py` — WAL 모드, 델타 병합(중복 없음), 롤링 윈도우, 페이지네이션, 재시작 후 유지
+- `test_api_ws.py` — Mock 모드 REST/WebSocket, 프롬프트·승인·취소·중지, 히스토리, 정적 파일, 토큰 보호, **클라이언트가 없을 때 폴링 0회**
+
+모든 테스트는 `RELAY_MODE=mock`으로 돌며 네트워크·연구실 서버가 필요 없습니다.
+
+## 한계와 다음 단계
+
+- 지금은 **방 하나를 보는 동안 그 방만** 폴링합니다. 여러 방을 동시에 열어두는 UI는 없습니다(서버는 여러 room WebSocket을 이미 지원).
+- 알림(APNs/Web Push)은 없습니다. `blocked` 발생을 폰 밖에서 알려면 Web Push 또는 텔레그램 봇을 추가하면 됩니다.
+- herdr의 `--wait` 옵션은 쓰지 않습니다. 폴링이 상태를 따라가므로 요청이 오래 붙잡히지 않습니다.
+- 터미널 화면은 `recent-unwrapped` 윈도우의 **추가분(delta)** 으로 저장합니다. 에이전트 TUI가 화면을 크게 다시 그리면 같은 줄이 한 번 더 보일 수 있습니다(대화 기록 손실은 없음).
+- 라즈베리파이 5에서 `asyncssh`는 ARM64 휠로 설치됩니다. 휠이 없으면 `pip`가 빌드 툴체인을 요구할 수 있습니다(`build-essential`, `libssl-dev`).

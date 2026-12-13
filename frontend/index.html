@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#f6f8fb" media="(prefers-color-scheme: light)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="HERDR" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>HERDR Relay</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <button id="backBtn" class="icon-btn hidden" type="button" aria-label="목록으로">‹</button>
+      <div class="title-block">
+        <h1 id="title">에이전트</h1>
+        <p id="subtitle">연결 중…</p>
+      </div>
+      <span id="conn" class="conn" aria-label="연결 상태" title="연결 중"></span>
+      <button id="refreshBtn" class="icon-btn" type="button" aria-label="새로고침">⟳</button>
+    </header>
+
+    <main id="listView" class="view list-view">
+      <ul id="agentList" class="agents" aria-live="polite"></ul>
+      <p id="empty" class="empty hidden">
+        표시할 에이전트가 없습니다.<br />
+        <span>연구실 서버의 herdr 상태를 확인하세요.</span>
+      </p>
+    </main>
+
+    <main id="chatView" class="view chat-view hidden">
+      <div id="messages" class="messages" role="log" aria-live="polite"></div>
+      <button id="newBadge" class="new-badge hidden" type="button">새 메시지 ↓</button>
+      <div class="composer-wrap">
+        <div id="quickBar" class="quickbar">
+          <button type="button" data-key="approve" class="quick approve">승인<span>Enter</span></button>
+          <button type="button" data-key="cancel" class="quick">취소<span>Esc</span></button>
+          <button type="button" data-key="stop" class="quick">중지<span>Ctrl+C</span></button>
+        </div>
+        <form id="composer" class="composer" autocomplete="off">
+          <textarea id="promptInput" rows="1" placeholder="에이전트에게 보낼 말…" enterkeyhint="send" autocapitalize="sentences"></textarea>
+          <button id="sendBtn" type="submit" class="send" aria-label="보내기">↑</button>
+        </form>
+      </div>
+    </main>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+  <script src="app.js" defer></script>
+</body>
+</html>

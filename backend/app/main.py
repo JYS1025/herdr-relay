@@ -1,0 +1,347 @@
+"""FastAPI application: REST API, WebSockets and the buildless PWA."""
+
+from __future__ import annotations
+
+import logging
+import secrets
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import __version__
+from .config import (
+    ALLOWED_SUBCOMMANDS,
+    FRONTEND_DIR,
+    CommandNotAllowed,
+    Settings,
+    get_settings,
+    validate_key,
+)
+from .db import Database
+from .herdr import HerdrClient, HerdrError
+from .poller import LiveHub, Poller
+from .ssh_client import TransportError, create_transport
+
+log = logging.getLogger("herdr_relay")
+
+
+class PromptBody(BaseModel):
+    text: str = Field(default="", max_length=20000)
+
+
+class KeyBody(BaseModel):
+    key: str = Field(default="")
+
+
+def create_app(
+    settings: Settings | None = None, transport: Any | None = None
+) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        db = Database(settings.db_path)
+        transport_impl = transport if transport is not None else create_transport(settings)
+        client = HerdrClient(transport_impl, settings)
+        hub = LiveHub()
+        poller = Poller(settings, client, db, hub)
+
+        app.state.settings = settings
+        app.state.db = db
+        app.state.transport = transport_impl
+        app.state.client = client
+        app.state.hub = hub
+        app.state.poller = poller
+        app.state.started_at = time.time()
+
+        await poller.start()
+        log.info("herdr-relay %s started in %s mode", __version__, settings.relay_mode)
+        try:
+            yield
+        finally:
+            await poller.stop()
+            await transport_impl.close()
+            db.close()
+
+    app = FastAPI(title="herdr-relay", version=__version__, lifespan=lifespan)
+
+    # ----------------------------------------------------------- auth helper
+    def token_ok(supplied: str | None) -> bool:
+        if not settings.auth_required:
+            return True
+        return secrets.compare_digest(settings.relay_token, supplied or "")
+
+    async def require_token(
+        request: Request, x_relay_token: str = Header(default="")
+    ) -> None:
+        header = x_relay_token or request.headers.get("authorization", "")
+        if header.lower().startswith("bearer "):
+            header = header[7:]
+        supplied = header or request.query_params.get("token", "")
+        if not token_ok(supplied):
+            raise HTTPException(status_code=401, detail="invalid relay token")
+
+    api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+
+    # ---------------------------------------------------------------- REST
+    @api.get("/health")
+    async def health(request: Request, probe: bool = Query(default=False)):
+        state = request.app.state
+        body: dict[str, Any] = {
+            "ok": True,
+            "version": __version__,
+            "mode": settings.relay_mode,
+            "uptime_s": round(time.time() - state.started_at, 1),
+            "db": state.db.stats(),
+            "poller": state.poller.stats(),
+            "allowlist": sorted(ALLOWED_SUBCOMMANDS),
+        }
+        if probe:
+            ok, detail = await state.transport.healthcheck()
+            body["probe"] = {"ok": ok, "detail": detail}
+            body["ok"] = ok
+            if not ok:
+                return JSONResponse(status_code=503, content=body)
+        return body
+
+    @api.get("/agents")
+    async def list_agents(request: Request, refresh: bool = Query(default=False)):
+        state = request.app.state
+        if refresh or not state.db.list_agents():
+            try:
+                await state.poller.refresh_agents()
+            except Exception as exc:
+                if not state.db.list_agents():
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"herdr unreachable: {type(exc).__name__}: {exc}",
+                    ) from exc
+        return {"agents": state.db.list_agents(), "mode": settings.relay_mode}
+
+    @api.post("/refresh")
+    async def refresh(request: Request):
+        agents = await request.app.state.poller.refresh_agents()
+        return {"ok": True, "agents": agents}
+
+    @api.get("/agents/{agent_id}/messages")
+    async def messages(
+        request: Request,
+        agent_id: str,
+        limit: int = Query(default=200, ge=1, le=1000),
+        before_id: int | None = Query(default=None, ge=1),
+    ):
+        state = request.app.state
+        rows = state.db.messages(agent_id, limit=limit, before_id=before_id)
+        more = state.db.has_more(agent_id, rows[0]["id"]) if rows else False
+        return {
+            "agent": state.db.get_agent(agent_id),
+            "messages": rows,
+            "has_more": more,
+        }
+
+    @api.post("/agents/{agent_id}/prompt")
+    async def send_prompt(request: Request, agent_id: str, body: PromptBody):
+        state = request.app.state
+        text = body.text.strip("\n")
+        if not text.strip():
+            raise HTTPException(status_code=400, detail="prompt is empty")
+        if len(text) > settings.max_prompt_chars:
+            raise HTTPException(
+                status_code=400,
+                detail=f"prompt exceeds {settings.max_prompt_chars} characters",
+            )
+        try:
+            await state.client.prompt(agent_id, text)
+        except CommandNotAllowed as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        message = state.db.add_message(agent_id, role="user", kind="prompt", content=text)
+        state.db.record_event(agent_id, "prompt", {"chars": len(text)})
+        if message:
+            await state.hub.broadcast_room(
+                agent_id, {"type": "message", "agent_id": agent_id, "messages": [message]}
+            )
+        try:
+            await state.poller.poll_agent(agent_id, refresh_list=True)
+        except Exception as exc:  # submission already happened; report stale state
+            log.warning("post-prompt poll failed: %s", exc)
+        return {
+            "ok": True,
+            "message": message,
+            "agent": state.db.get_agent(agent_id),
+        }
+
+    @api.post("/agents/{agent_id}/keys")
+    async def send_keys(request: Request, agent_id: str, body: KeyBody):
+        state = request.app.state
+        key = validate_key(body.key)
+        await state.client.send_key(agent_id, key)
+        action = next(
+            (name for name, mapped in {"approve": "enter", "cancel": "esc", "stop": "ctrl+c"}.items() if mapped == key),
+            key,
+        )
+        message = state.db.record_approval(agent_id, action, key)
+        if message:
+            await state.hub.broadcast_room(
+                agent_id, {"type": "message", "agent_id": agent_id, "messages": [message]}
+            )
+        try:
+            await state.poller.poll_agent(agent_id, refresh_list=True)
+        except Exception as exc:
+            log.warning("post-key poll failed: %s", exc)
+        return {
+            "ok": True,
+            "key": key,
+            "action": action,
+            "message": message,
+            "agent": state.db.get_agent(agent_id),
+        }
+
+    app.include_router(api)
+
+    # ---------------------------------------------------------- WebSockets
+    def ws_token_ok(websocket: WebSocket) -> bool:
+        supplied = websocket.query_params.get("token") or websocket.headers.get(
+            "x-relay-token", ""
+        )
+        return token_ok(supplied)
+
+    @app.websocket("/ws/agents")
+    async def ws_agents(websocket: WebSocket):
+        if not ws_token_ok(websocket):
+            await websocket.close(code=4401)
+            return
+        state = websocket.app.state
+        await websocket.accept()
+        # Refresh before joining the fan-out so this client gets one clean
+        # snapshot, and a stale cache never hides a newly started agent.
+        try:
+            await state.poller.refresh_agents()
+        except Exception as exc:
+            await websocket.send_json(
+                {"type": "error", "error": {"code": "list_unavailable", "message": str(exc)}}
+            )
+        await state.hub.join_list(websocket)
+        try:
+            await websocket.send_json(
+                {"type": "agents", "agents": state.db.list_agents()}
+            )
+            while True:
+                raw = await websocket.receive_text()
+                if raw == "ping":
+                    await websocket.send_json({"type": "pong", "t": time.time()})
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await state.hub.leave_list(websocket)
+
+    @app.websocket("/ws/agents/{agent_id}")
+    async def ws_agent_room(websocket: WebSocket, agent_id: str):
+        if not ws_token_ok(websocket):
+            await websocket.close(code=4401)
+            return
+        state = websocket.app.state
+        await websocket.accept()
+        await state.hub.join_room(agent_id, websocket)
+        try:
+            if state.db.get_agent(agent_id) is None:
+                try:
+                    await state.poller.refresh_agents()
+                except Exception as exc:
+                    log.warning("room snapshot failed: %s", exc)
+            rows = state.db.messages(agent_id, limit=settings.history_limit)
+            more = state.db.has_more(agent_id, rows[0]["id"]) if rows else False
+            await websocket.send_json(
+                {
+                    "type": "history",
+                    "agent_id": agent_id,
+                    "agent": state.db.get_agent(agent_id),
+                    "messages": rows,
+                    "has_more": more,
+                }
+            )
+            try:
+                await state.poller.poll_agent(agent_id, refresh_list=True)
+            except Exception as exc:
+                log.warning("initial room poll failed: %s", exc)
+            while True:
+                raw = await websocket.receive_text()
+                if raw == "ping":
+                    await websocket.send_json({"type": "pong", "t": time.time()})
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await state.hub.leave_room(agent_id, websocket)
+
+    # -------------------------------------------------------------- errors
+    @app.exception_handler(CommandNotAllowed)
+    async def _not_allowed(_: Request, exc: CommandNotAllowed):
+        return JSONResponse(status_code=400, content={"error": "command_not_allowed", "message": str(exc)})
+
+    @app.exception_handler(HerdrError)
+    async def _herdr_error(_: Request, exc: HerdrError):
+        status = 409 if exc.code == "agent_blocked" else 502
+        return JSONResponse(status_code=status, content={"error": exc.code, "message": exc.message})
+
+    @app.exception_handler(TransportError)
+    async def _transport_error(_: Request, exc: TransportError):
+        return JSONResponse(status_code=503, content={"error": "transport_error", "message": str(exc)})
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        return response
+
+    # --------------------------------------------------------------- static
+    @app.get("/", include_in_schema=False)
+    async def index():
+        return RedirectResponse(url="/frontend/", status_code=307)
+
+    @app.get("/manifest.json", include_in_schema=False)
+    async def manifest():
+        return FileResponse(FRONTEND_DIR / "manifest.json", media_type="application/manifest+json")
+
+    @app.get("/sw.js", include_in_schema=False)
+    async def service_worker():
+        return FileResponse(
+            FRONTEND_DIR / "sw.js",
+            media_type="application/javascript",
+            headers={"Service-Worker-Allowed": "/"},
+        )
+
+    @app.get("/icon.svg", include_in_schema=False)
+    async def icon():
+        return FileResponse(FRONTEND_DIR / "icon.svg", media_type="image/svg+xml")
+
+    @app.get("/apple-touch-icon.png", include_in_schema=False)
+    async def apple_icon():
+        return FileResponse(FRONTEND_DIR / "icon-180.png", media_type="image/png")
+
+    if Path(FRONTEND_DIR).is_dir():
+        app.mount(
+            "/frontend",
+            StaticFiles(directory=str(FRONTEND_DIR), html=True),
+            name="frontend",
+        )
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,32 @@
+[Unit]
+Description=herdr-relay (FastAPI + PWA chat relay for herdr agents)
+Documentation=https://herdr.dev
+After=network-online.target kvpn-split.service
+Wants=network-online.target
+Wants=kvpn-split.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/herdr-relay/backend
+EnvironmentFile=/home/pi/herdr-relay/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/pi/herdr-relay/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8787 --log-level info
+Restart=always
+RestartSec=3
+
+# Hardening: the service only needs to read its code/.env/SSH key and write
+# the SQLite data directory.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/pi/herdr-relay/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+[Unit]
+Description=KAIST KVPN split tunnel (openconnect + vpn-slice) for herdr-relay
+Documentation=https://herdr.dev
+After=network-online.target
+Wants=network-online.target
+Before=herdr-relay.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/herdr-relay/kvpn.env
+ExecStart=/usr/local/bin/kvpn-connect.sh
+Restart=always
+RestartSec=15
+# openconnect needs root to create the tun device and routes.
+User=root
+Nice=5
+
+# Reconnect when the tunnel dies, but never restart faster than every 15s.
+[Install]
+WantedBy=multi-user.target
