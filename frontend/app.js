@@ -17,9 +17,12 @@ const SYSTEM_KO = {
 const CONN_LABEL = { online: "온라인", connecting: "연결 중", offline: "끊김", idle: "대기" };
 
 const els = {
+  app: document.querySelector(".app"),
   back: document.getElementById("backBtn"),
   title: document.getElementById("title"),
   subtitle: document.getElementById("subtitle"),
+  listTitle: document.getElementById("listTitle"),
+  listSubtitle: document.getElementById("listSubtitle"),
   conn: document.getElementById("conn"),
   connText: document.getElementById("connText"),
   theme: document.getElementById("themeBtn"),
@@ -106,7 +109,8 @@ async function api(path, options = {}) {
 function setConn(status) {
   els.conn.className = "conn " + status;
   const label = CONN_LABEL[status] || status;
-  els.connText.textContent = status === "online" ? "" : label;
+  // Always labelled: connection is never a bare colored dot.
+  els.connText.textContent = label;
   els.conn.setAttribute("aria-label", "연결 상태: " + label);
   els.conn.title = label;
 }
@@ -173,7 +177,7 @@ function lastLine(text) {
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "light" ? "#F2F2F7" : "#0B0D10");
+  if (meta) meta.setAttribute("content", theme === "light" ? "#F2F2F7" : "#000000");
   if (els.theme) {
     els.theme.setAttribute("aria-label", theme === "light" ? "다크 테마로 전환" : "라이트 테마로 전환");
   }
@@ -271,6 +275,43 @@ function buildGroup(label, agents) {
   return group;
 }
 
+const STATUS_ICON = {
+  blocked: [
+    ["circle", { cx: 12, cy: 12, r: 9 }],
+    ["path", { d: "M12 7.4v5.4" }],
+    ["path", { d: "M12 16.1v.01" }],
+  ],
+  working: [
+    ["path", { d: "M20 12a8 8 0 1 1-2.34-5.66" }],
+    ["path", { d: "M20 4.4V9h-4.6" }],
+  ],
+  done: [
+    ["circle", { cx: 12, cy: 12, r: 9 }],
+    ["path", { d: "m8.3 12.2 2.5 2.5 4.9-5.1" }],
+  ],
+  idle: [
+    ["circle", { cx: 12, cy: 12, r: 9 }],
+    ["path", { d: "M12 7.6V12l3 1.8" }],
+  ],
+};
+
+function statusTag(status) {
+  const tag = document.createElement("span");
+  tag.className = "status-tag status-" + status;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [name, attrs] of STATUS_ICON[status] || STATUS_ICON.idle) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const key of Object.keys(attrs)) node.setAttribute(key, String(attrs[key]));
+    svg.appendChild(node);
+  }
+  const text = document.createElement("span");
+  text.textContent = STATUS_LABEL[status] || STATUS_LABEL.idle;
+  tag.append(svg, text);
+  return tag;
+}
+
 function buildRow(agent) {
   const status = agent.status || "idle";
   const row = document.createElement("button");
@@ -308,13 +349,10 @@ function buildRow(agent) {
 
   const line = document.createElement("span");
   line.className = "row-preview";
-  const dot = document.createElement("i");
-  dot.className = "dot dot-" + status;
-  dot.setAttribute("aria-hidden", "true");
   const sub = document.createElement("span");
   sub.className = "agent-sub" + (preview.empty ? " is-empty" : "");
   sub.textContent = preview.text;
-  line.append(dot, sub);
+  line.append(statusTag(status), sub);
 
   main.append(top, line);
 
@@ -342,13 +380,27 @@ function showEmpty(main, sub) {
 function updateListHeader() {
   const total = state.agents.length;
   const blocked = state.agents.filter((agent) => agent.status === "blocked").length;
-  if (!total) {
-    els.subtitle.textContent = "연구실 서버 · herdr";
-    return;
+  let text = "연구실 서버 · herdr";
+  if (total) {
+    const working = state.agents.filter((agent) => agent.status === "working").length;
+    const detail = blocked ? `확인 필요 ${blocked}` : working ? `작업 중 ${working}` : "확인 필요 없음";
+    text = `${total}개 에이전트 · ${detail}`;
   }
-  const working = state.agents.filter((agent) => agent.status === "working").length;
-  const detail = blocked ? `확인 필요 ${blocked}` : working ? `작업 중 ${working}` : "확인 필요 없음";
-  els.subtitle.textContent = `${total}개 에이전트 · ${detail}`;
+  els.subtitle.textContent = text;
+  if (els.listSubtitle) els.listSubtitle.textContent = text;
+  syncListTitle();
+}
+
+/* The list's Large Title is the page title; the compact bar title only appears
+   once it scrolls away. In chat the bar title always shows the agent name. */
+function syncListTitle() {
+  if (!els.listTitle) return;
+  els.listTitle.textContent = els.title.textContent || "에이전트";
+}
+
+function syncListScroll() {
+  if (!els.app) return;
+  els.app.classList.toggle("list-scrolled", els.listView.scrollTop > 16);
 }
 
 async function loadAgents(showSpinner = false) {
@@ -595,6 +647,7 @@ async function openRoom(agentId) {
   els.listView.classList.add("hidden");
   els.chatView.classList.remove("hidden");
   els.back.classList.remove("hidden");
+  if (els.app) els.app.classList.remove("list-mode", "list-scrolled");
   updateChatHeader();
   setConn("connecting");
 
@@ -626,6 +679,10 @@ function closeRoom() {
   els.back.classList.add("hidden");
   els.title.textContent = "에이전트";
   els.subtitle.textContent = "연구실 서버 · herdr";
+  if (els.listSubtitle) els.listSubtitle.textContent = "연구실 서버 · herdr";
+  if (els.app) els.app.classList.add("list-mode");
+  syncListTitle();
+  syncListScroll();
   setApproveState(false);
   els.input.value = "";
   resizeInput();
@@ -768,6 +825,7 @@ els.messages.addEventListener("scroll", () => {
   if (isNearBottom()) state.unread = false;
   updateScrollBtn();
 });
+els.listView.addEventListener("scroll", syncListScroll, { passive: true });
 els.newBadge.addEventListener("click", () => scrollToBottom(true));
 
 window.addEventListener("resize", syncComposerHeight);

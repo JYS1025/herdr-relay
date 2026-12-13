@@ -19,7 +19,7 @@ iPhone PWA ──HTTPS/WSS──▶ Raspberry Pi 5 ──SSH(단일 세션)─�
 | --- | --- | --- |
 | ![프롬프트](docs/ui-chat-prompt.png) | ![다크 대화](docs/ui-chat-dark.png) | ![다크 목록](docs/ui-list-dark.png) |
 
-모두 `RELAY_MODE=mock`으로 찍은 실제 화면입니다(390×844). 시스템 테마를 따르고, 헤더의 해/달 버튼으로 직접 바꿀 수 있습니다(`localStorage`에 저장).
+모두 `RELAY_MODE=mock`으로 찍은 실제 화면입니다(390×844). Apple HIG의 iOS 시스템 컬러·타이포 스케일을 따르고, 내비게이션 바·필터·입력 도크는 Liquid Glass, 목록 행과 말풍선은 표준 시스템 머티리얼로 그립니다. 시스템 테마를 따르고, 헤더의 해/달 버튼으로 직접 바꿀 수 있습니다(`localStorage`에 저장).
 
 ## 무엇을 하는가
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0B0D10" />
+  <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="HERDR" />
@@ -20,7 +20,7 @@
       } catch (_) {}
       document.documentElement.setAttribute("data-theme", theme);
       var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", theme === "light" ? "#F2F2F7" : "#0B0D10");
+      if (meta) meta.setAttribute("content", theme === "light" ? "#F2F2F7" : "#000000");
     })();
   </script>
   <link rel="manifest" href="/manifest.json" />
@@ -29,18 +29,18 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app">
+  <div class="app list-mode">
     <header class="topbar">
       <button id="backBtn" class="icon-btn back-btn hidden" type="button" aria-label="목록으로">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5 7.5 12l7 7" /></svg>
       </button>
       <div class="title-block">
         <h1 id="title">에이전트</h1>
-        <p id="subtitle">연결 중…</p>
+        <p id="subtitle">연구실 서버 · herdr</p>
       </div>
-      <span id="conn" class="conn" role="status" aria-label="연결 상태: 연결 중">
+      <span id="conn" class="conn connecting" role="status" aria-label="연결 상태: 연결 중">
         <i class="conn-dot" aria-hidden="true"></i>
-        <span id="connText" class="conn-text"></span>
+        <span id="connText" class="conn-text">연결 중</span>
       </span>
       <button id="themeBtn" class="icon-btn theme-btn" type="button" aria-label="라이트 테마로 전환">
         <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true">
@@ -60,6 +60,10 @@
     </header>
 
     <main id="listView" class="view list-view">
+      <div class="list-hero">
+        <h2 id="listTitle" class="large-title">에이전트</h2>
+        <p id="listSubtitle" class="hero-sub">연구실 서버 · herdr</p>
+      </div>
       <div id="filters" class="filters" role="tablist" aria-label="에이전트 필터">
         <button class="chip is-on" type="button" role="tab" aria-selected="true" data-filter="all">전체</button>
         <button class="chip" type="button" role="tab" aria-selected="false" data-filter="blocked">
