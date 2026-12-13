@@ -1,7 +1,7 @@
 /* herdr-relay offline shell. API and WebSocket traffic is never cached.
  * Shell files are network-first so a deployed update is picked up on the next
  * load, with the cache as the offline fallback. */
-const CACHE = "herdr-relay-v6";
+const CACHE = "herdr-relay-v7";
 const SHELL = [
   "/frontend/",
   "/frontend/styles.css",

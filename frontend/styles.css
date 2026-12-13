@@ -1097,11 +1097,12 @@ textarea:focus-visible {
 }
 
 .composer {
+  position: relative;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  gap: 2px;
   min-height: 44px;
-  padding: 5px 5px 5px 16px;
+  padding: 0 4px 0 14px;
   border-radius: 22px;
   border: 0.5px solid var(--glass-line);
   background: var(--glass-fill);
@@ -1115,7 +1116,9 @@ textarea:focus-visible {
   min-width: 0;
   height: 22px;
   max-height: 120px;
-  margin: 6px 0;
+  /* 22px line + 11px breathing room above and below keeps the first line
+     optically centred in the 44px dock next to the 44px tap targets. */
+  margin: 11px 0;
   padding: 0;
   border: 0;
   outline: 0;
@@ -1137,13 +1140,92 @@ textarea:focus-visible {
   color: var(--label-3);
 }
 
+/* Dictation control: a 32px disc drawn inside a 44×44 tap target, so the
+   finger target is a full HIG point size while the visual weight stays
+   level with the 32px send button. */
+.mic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--label-2);
+  transition: color 0.18s ease, transform 0.12s ease;
+}
+
+.mic::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--seg-track);
+  transition: background-color 0.18s ease;
+}
+
+.mic svg {
+  position: relative;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mic:active {
+  transform: scale(0.94);
+}
+
+.mic.is-listening {
+  color: #ffffff;
+}
+
+.mic.is-listening::before {
+  background: var(--red);
+}
+
+/* Fading ring, kept inside the 44px box so it never reaches the textarea or
+   the send button beside it. It starts just outside the disc, so the halo is
+   visible from the first frame instead of hiding under the red disc. */
+.mic.is-listening::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1.5px solid var(--red);
+  opacity: 0;
+  pointer-events: none;
+  animation: mic-pulse 1.5s ease-out infinite;
+}
+
+@keyframes mic-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  70% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+}
+
 .send {
   flex: none;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  margin: 1px;
+  margin: 0 1px 6px;
   border-radius: 50%;
   background: var(--tint);
   color: #ffffff;
@@ -1197,5 +1279,11 @@ textarea:focus-visible {
   *::after {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
+  }
+
+  /* A listening state still has to be visible without the ring animating. */
+  .mic.is-listening::after {
+    animation: none !important;
+    opacity: 0.45;
   }
 }

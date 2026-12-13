@@ -55,6 +55,7 @@ const el = {
   actionStrip: document.getElementById("actionStrip"),
   composer: document.getElementById("composer"),
   input: document.getElementById("promptInput"),
+  mic: document.getElementById("micBtn"),
   send: document.getElementById("sendBtn"),
 
   banner: document.getElementById("connBanner"),
@@ -1049,6 +1050,7 @@ async function openRoom(agentId) {
   };
   state.roomId = agentId;
   resetConversation();
+  if (dictation.listening) stopDictation();
   el.listView.classList.add("hidden");
   el.chatView.classList.remove("hidden");
   el.app.classList.add("chat-open");
@@ -1081,6 +1083,7 @@ async function openRoom(agentId) {
 function closeRoom() {
   state.roomId = null;
   state.current = null;
+  if (dictation.listening) stopDictation();
   resetConversation();
   if (state.roomWs) {
     state.roomWs.onclose = null;
@@ -1104,6 +1107,7 @@ function closeRoom() {
 
 async function sendPrompt() {
   const text = el.input.value;
+  if (dictation.listening) stopDictation();
   if (!text.trim() || !state.roomId || state.sending) return;
   state.sending = true;
   el.send.disabled = true;
@@ -1167,6 +1171,147 @@ function syncDock() {
   if (height) document.documentElement.style.setProperty("--dock-h", height + "px");
 }
 
+/* ------------------------------------------------------------- dictation */
+
+/* Voice input for the composer. The app is used with the phone in hand
+   outdoors, where speaking beats typing. SpeechRecognition is progressive
+   enhancement: where the engine is missing (most in-app WebViews, Firefox),
+   the tap says so and points at the keyboard's own dictation key. */
+
+const STT_UNSUPPORTED =
+  "이 환경에서는 음성 인식을 지원하지 않습니다. 키보드 받아쓰기를 이용해 주세요.";
+
+const STT_ERROR = {
+  "not-allowed": "마이크 접근이 허용되지 않았습니다. 설정에서 마이크를 허용해 주세요.",
+  "service-not-allowed": "마이크 접근이 허용되지 않았습니다. 설정에서 마이크를 허용해 주세요.",
+  "audio-capture": "마이크를 찾지 못했습니다. 다른 앱이 쓰고 있지 않은지 확인해 주세요.",
+  "no-speech": "음성이 들리지 않았습니다. 한 번 더 눌러 말해 주세요.",
+  network: "음성 인식 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+};
+
+const dictation = {
+  rec: null,
+  listening: false,
+  prefix: "", // what was already typed when dictation started
+  spoken: "", // finalized phrases from this session
+};
+
+function speechEngine() {
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function setListening(on) {
+  dictation.listening = on;
+  el.mic.classList.toggle("is-listening", on);
+  el.mic.setAttribute("aria-pressed", on ? "true" : "false");
+}
+
+/* Rebuild the field from the text that was there plus this session's speech,
+   so interim results can keep being replaced while finals accumulate. */
+function paintDictation(interim) {
+  el.input.value = dictation.prefix + dictation.spoken + interim;
+  resizeInput();
+}
+
+function endDictation() {
+  dictation.rec = null;
+  dictation.spoken = "";
+  dictation.prefix = "";
+  setListening(false);
+}
+
+function stopDictation() {
+  setListening(false);
+  const rec = dictation.rec;
+  if (!rec) return;
+  try {
+    rec.stop();
+  } catch (_) {
+    endDictation();
+  }
+}
+
+function startDictation() {
+  const Engine = speechEngine();
+  if (!Engine) {
+    toast(STT_UNSUPPORTED);
+    return;
+  }
+
+  let rec;
+  try {
+    rec = new Engine();
+    rec.lang = "ko-KR";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+  } catch (_) {
+    toast(STT_UNSUPPORTED);
+    return;
+  }
+
+  /* A previous session that was stopped but never ended would otherwise keep
+     writing into the field alongside this one. */
+  if (dictation.rec) {
+    const stale = dictation.rec;
+    dictation.rec = null;
+    try {
+      stale.abort();
+    } catch (_) {
+      /* already gone */
+    }
+  }
+
+  const typed = el.input.value;
+  dictation.rec = rec;
+  dictation.spoken = "";
+  dictation.prefix = typed && !/\s$/.test(typed) ? typed + " " : typed;
+
+  rec.onresult = (event) => {
+    if (dictation.rec !== rec) return;
+    let interim = "";
+    for (let index = event.resultIndex; index < event.results.length; index += 1) {
+      const result = event.results[index];
+      const chunk = result[0] ? result[0].transcript : "";
+      if (result.isFinal) dictation.spoken += chunk;
+      else interim += chunk;
+    }
+    paintDictation(interim);
+  };
+
+  rec.onerror = (event) => {
+    if (dictation.rec !== rec) return;
+    const code = (event && event.error) || "";
+    const message = STT_ERROR[code];
+    if (message) toast(message);
+  };
+
+  rec.onend = () => {
+    /* The last final result can land together with this event, so only the
+       listening chrome is torn down here; the text stays in the field. */
+    if (dictation.rec !== rec) return;
+    endDictation();
+  };
+
+  try {
+    rec.start();
+  } catch (_) {
+    endDictation();
+    toast(STT_UNSUPPORTED);
+    return;
+  }
+  setListening(true);
+}
+
+function toggleDictation() {
+  if (dictation.listening) {
+    stopDictation();
+    return;
+  }
+  if (!state.roomId) return;
+  startDictation();
+}
+
 function setNavCollapsed(collapsed) {
   el.listNav.classList.toggle("is-collapsed", collapsed);
 }
@@ -1178,7 +1323,17 @@ el.composer.addEventListener("submit", (event) => {
   sendPrompt();
 });
 
-el.input.addEventListener("input", resizeInput);
+el.mic.addEventListener("click", toggleDictation);
+
+el.input.addEventListener("input", () => {
+  /* Typing while dictating keeps what was already heard: the edited field
+     becomes the new base, so the next result appends instead of overwriting. */
+  if (dictation.listening) {
+    dictation.prefix = el.input.value;
+    dictation.spoken = "";
+  }
+  resizeInput();
+});
 el.input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
