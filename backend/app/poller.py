@@ -115,6 +115,7 @@ class Poller:
         self.list_count = 0
         self.last_poll_at: float | None = None
         self.last_error: str | None = None
+        self.server_status: dict[str, bool] = {}
         self._last_list_at = 0.0
         self._statuses: dict[str, str] = {}
         self._task: asyncio.Task[None] | None = None
@@ -172,14 +173,18 @@ class Poller:
 
     async def refresh_agents(self) -> list[dict[str, Any]]:
         try:
-            agents = await self.client.list_agents()
+            listing = await self.client.list_agents()
         except Exception as exc:
             self.last_error = f"{type(exc).__name__}: {exc}"
             raise
-        _changed, removed = self.db.upsert_agents(agents)
+        agents = listing.agents
+        _changed, removed = self.db.upsert_agents(agents, servers_ok=listing.servers_ok)
         self.list_count += 1
         self._last_list_at = time.time()
         self.last_error = None
+        self.server_status = {
+            label: label in listing.servers_ok for label in listing.servers
+        }
 
         status_changed = []
         for agent in agents:
@@ -199,8 +204,10 @@ class Poller:
         """Read one viewed room once, store the delta, and push it to clients."""
         if refresh_list:
             await self.refresh_agents()
+        route = self.db.agent_route(agent_id)
+        server, target = route if route else (None, agent_id)
         try:
-            text = await self.client.read(agent_id)
+            text = await self.client.read(target, server=server)
         except HerdrError as exc:
             self.last_error = f"{exc.code}: {exc.message}"
             agent = self.db.get_agent(agent_id)
@@ -240,5 +247,6 @@ class Poller:
             "list_count": self.list_count,
             "last_poll_at": self.last_poll_at,
             "last_error": self.last_error,
+            "servers": dict(self.server_status),
             "hub": self.hub.stats(),
         }

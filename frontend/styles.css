@@ -47,6 +47,11 @@
   --glass-blur: blur(30px) saturate(180%);
   --fill-strong: #e5e5ea;
   --press: rgba(0, 0, 0, 0.055);
+  /* Cards inside agent bubbles: code blocks and tables. */
+  --card-bg: #ffffff;
+  --card-head: rgba(118, 118, 128, 0.09);
+  --hairline: rgba(60, 60, 67, 0.16);
+  --code-inline: rgba(118, 118, 128, 0.16);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -75,6 +80,10 @@
     --glass-hairline: rgba(255, 255, 255, 0.12);
     --fill-strong: #2c2c2e;
     --press: rgba(255, 255, 255, 0.07);
+    --card-bg: #141416;
+    --card-head: rgba(118, 118, 128, 0.26);
+    --hairline: rgba(255, 255, 255, 0.14);
+    --code-inline: rgba(235, 235, 245, 0.16);
   }
 }
 
@@ -328,6 +337,25 @@ textarea:focus-visible {
   font-size: 13px;
   font-weight: 400;
   color: var(--label-2);
+}
+
+/* The machine a room lives on — only where the row sits outside its own
+   server section (the "확인 필요" list at the top). */
+.row-server {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 96px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.04px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-server::before {
+  content: "· ";
 }
 
 .row-time {
@@ -735,7 +763,220 @@ textarea:focus-visible {
   font-weight: 400;
   line-height: 1.45;
   letter-spacing: -0.1px;
+  white-space: normal;
   border-bottom-left-radius: 4px;
+}
+
+/* A table or a code card needs the room; iMessage lets attachments breathe
+   wider than the text bubbles around them. */
+.msg.agent.wide .bubble {
+  max-width: 92%;
+  padding: 8px 10px;
+}
+
+/* --------------------------------- markdown / code / tables in a bubble */
+
+.md {
+  display: block;
+}
+
+.md-p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-h {
+  margin: 0;
+  /* Headings are document text, not terminal text: the UI face renders Hangul
+     cleanly at these weights, where the monospace fallback clips it. */
+  font-family: var(--font-ui);
+  font-weight: 600;
+  letter-spacing: -0.22px;
+  color: var(--label);
+}
+
+.md-h1 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.md-h2 {
+  font-size: 16px;
+}
+
+.md-h3 {
+  font-size: 15px;
+  color: var(--label);
+}
+
+.md-list {
+  margin: 0;
+  padding-left: 19px;
+}
+
+.md-list li {
+  margin: 2px 0;
+  padding-left: 1px;
+  overflow-wrap: anywhere;
+}
+
+.md-list li::marker {
+  color: var(--label-2);
+}
+
+.md-quote {
+  margin: 0;
+  padding: 1px 0 1px 10px;
+  border-left: 3px solid var(--separator);
+  color: var(--label-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--code-inline);
+  color: var(--label);
+}
+
+/* --- fenced block: language label, one-tap copy, horizontal scroll ------ */
+
+.code {
+  border-radius: 10px;
+  border: 0.5px solid var(--hairline);
+  background: var(--card-bg);
+  overflow: hidden;
+}
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 2px 5px 2px 10px;
+  background: var(--card-head);
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.code-lang {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.code-copy {
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.06px;
+  color: var(--tint);
+  padding: 3px 9px;
+  border-radius: 9px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.code-copy:active {
+  background: var(--press);
+}
+
+.code-pre {
+  margin: 0;
+  padding: 9px 10px 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.05px;
+  color: var(--label);
+  background: transparent;
+  scrollbar-width: none;
+}
+
+.code-pre::-webkit-scrollbar {
+  display: none;
+}
+
+/* Scrolled-away code fades at the edge instead of cutting a glyph in half. */
+.code.is-scroll .code-pre {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+
+.code-pre code {
+  font: inherit;
+  white-space: pre;
+  color: inherit;
+}
+
+/* --- markdown table: hairline grid, subtle header, horizontal scroll ---- */
+
+.tbl-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 9px;
+  border: 0.5px solid var(--hairline);
+  background: var(--card-bg);
+  scrollbar-width: none;
+}
+
+.tbl-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.md-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.35;
+  letter-spacing: -0.05px;
+  white-space: nowrap;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 0.5px solid var(--hairline);
+  border-right: 0.5px solid var(--hairline);
+}
+
+.md-table th:last-child,
+.md-table td:last-child {
+  border-right: 0;
+}
+
+.md-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-table thead th {
+  background: var(--card-head);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--label);
+}
+
+.md-table tbody td {
+  color: var(--label);
+}
+
+/* Block rhythm last: it must beat the `margin: 0` each block declares. */
+.md > * + * {
+  margin-top: 9px;
 }
 
 /* floating "jump to latest" — only while scrolled up */

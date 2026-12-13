@@ -1,33 +1,47 @@
 # herdr-relay
 
-연구실 서버의 [Herdr](https://herdr.dev) AI 코딩 에이전트를 **아이폰 채팅 화면**으로 확인하고 조작하는 셀프호스팅 중계기입니다. 서버는 외부 아웃바운드가 막혀 있고 KAIST KVPN 안에서만 SSH가 열리므로, 라즈베리파이 5(ARM64)가 KVPN 스플릿 터널과 SSH를 유지하면서 폰과 서버 사이를 중계합니다.
+연구실 서버의 [Herdr](https://herdr.dev) AI 코딩 에이전트를 **아이폰 채팅 화면**으로 확인하고 조작하는 셀프호스팅 중계기입니다. 서버는 외부 아웃바운드가 막혀 있고 KAIST KVPN 안에서만 SSH가 열리므로, 라즈베리파이 5(ARM64)가 KVPN 스플릿 터널과 SSH를 유지하면서 폰과 서버 사이를 중계합니다. 서버가 여러 대면 한 화면에서 서버별로 묶어 봅니다.
 
 ![아키텍처](docs/architecture.png)
 
 ```
-iPhone PWA ──HTTPS/WSS──▶ Raspberry Pi 5 ──SSH(단일 세션)──▶ Lab server ──▶ herdr agent
-   (Tailscale/Cloudflare)   FastAPI + SQLite(WAL)              (KVPN 안)
+iPhone PWA ──HTTPS/WSS──▶ Raspberry Pi 5 ──SSH(서버별 단일 세션)──▶ Lab servers ──▶ herdr agent
+   (Tailscale/Cloudflare)   FastAPI + SQLite(WAL)                 (KVPN 안, 1대 이상)
 ```
 
 ## 화면
 
-| 에이전트 목록 | 승인 대기 중인 방 | 승인 후 스트리밍 |
+| 에이전트 목록 (서버별 그룹) | 승인 대기 중인 방 | 승인 후 스트리밍 |
 | --- | --- | --- |
 | ![목록](docs/ui-list.png) | ![승인 대기](docs/ui-chat-blocked.png) | ![승인 후](docs/ui-chat-approved.png) |
 
-| 프롬프트 전송 | 다크 모드 대화 | 다크 모드 목록 |
+| 마크다운·표·코드 렌더링 | 프롬프트 전송 | 다크 모드 대화 |
 | --- | --- | --- |
-| ![프롬프트](docs/ui-chat-prompt.png) | ![다크 대화](docs/ui-chat-dark.png) | ![다크 목록](docs/ui-list-dark.png) |
+| ![마크다운](docs/ui-chat-markdown.png) | ![프롬프트](docs/ui-chat-prompt.png) | ![다크 대화](docs/ui-chat-dark.png) |
 
-모두 `RELAY_MODE=mock`으로 찍은 실제 화면입니다(390×844). Apple HIG의 iOS 시스템 컬러·타이포 스케일을 따르고, 내비게이션 바·필터·입력 도크는 Liquid Glass, 목록 행과 말풍선은 표준 시스템 머티리얼로 그립니다. 시스템 테마를 따르고, 헤더의 해/달 버튼으로 직접 바꿀 수 있습니다(`localStorage`에 저장).
+| 다크 모드 목록 |
+| --- |
+| ![다크 목록](docs/ui-list-dark.png) |
+
+모두 `RELAY_MODE=mock`으로 찍은 실제 화면입니다(390×844 @2x). Apple HIG의 iOS 시스템 컬러·타이포 스케일을 따르고, 내비게이션 바·필터·입력 도크는 Liquid Glass, 목록 행과 말풍선은 표준 시스템 머티리얼로 그립니다. 시스템 테마(라이트/다크)를 그대로 따릅니다.
 
 ## 무엇을 하는가
 
-- **에이전트 목록**: 메신저 대화 목록처럼 마지막 출력 한 줄과 상대 시간을 보여줍니다. `blocked`는 "확인 필요" 섹션으로 올라오고, 상단 칩(`전체` · `확인 필요` · `작업 중`)으로 걸러 봅니다.
-- **채팅방**: 에이전트별로 `herdr agent read`의 터미널 출력을 대화처럼 보여주고, 입력창에서 `herdr agent prompt`를 보냅니다. 연속된 출력 델타는 한 말풍선으로 합칩니다.
-- **빠른 키**: `승인(Enter)` · `취소(Esc)` · `중지(Ctrl+C)`를 `herdr agent send-keys`로 보냅니다. 에이전트가 `blocked`이면 마지막 확인 요청 줄을 입력창 위에 띄우고 승인 버튼을 주황색으로 점등합니다.
+- **에이전트 목록**: 메신저 대화 목록처럼 마지막 출력 한 줄과 상대 시간을 보여줍니다. `blocked`는 맨 위 "확인 필요" 섹션으로 올라오고(각 행에 `gpu-node-01` 같은 서버 태그), 나머지는 **서버별 inset 그룹 섹션**으로 묶입니다. 상단 칩(`전체` · `확인 필요` · `작업 중`)도 서버별로 묶어 보여줍니다.
+- **채팅방**: 에이전트별로 `herdr agent read`의 터미널 출력을 대화처럼 보여주고, 입력창에서 `herdr agent prompt`를 보냅니다. 연속된 출력 델타는 한 말풍선으로 합칩니다. 상단에는 `서버 · 에이전트종류 · 상태`가 표시됩니다.
+- **빠른 키**: `승인(Enter)` · `취소(Esc)` · `중지(Ctrl+C)`를 `herdr agent send-keys`로 보냅니다. 에이전트가 `blocked`이면 입력창 위에 승인 버튼이 주황색으로 점등됩니다.
 - **즉시 히스토리**: 모든 대화는 Pi의 SQLite(WAL)에 델타로 저장됩니다. 폰은 서버가 아니라 Pi에서 기록을 읽으므로 KVPN/SSH가 끊겨도 채팅이 바로 열립니다.
 - **온디맨드 폴링**: 폰이 WebSocket으로 보고 있는 방이 있을 때만 `read`를 폴링하고, 클라이언트가 없으면 SSH 명령을 전혀 보내지 않습니다.
+
+### 에이전트 말풍선의 마크다운
+
+코딩 에이전트의 터미널 출력은 마크다운을 그대로 뱉습니다. 그래서 **에이전트 말풍선만** 의존성 없는 렌더러를 거칩니다(사용자 말풍선은 iMessage 파란 말풍선 그대로 플레인 텍스트).
+
+- `## 제목` · `**굵게**` · `` `인라인 코드` `` · `- 목록` / `1. 목록` · `> 인용`
+- ```` ```lang ```` 펜스: 언어 라벨 + `복사` 버튼 + `overflow-x` 가로 스크롤(SF Mono, 줄바꿈 없음)
+- `| 표 |` + `|---|`: iOS 헤어라인 격자·옅은 헤더 배경의 카드, 가로 스크롤
+- 렌더러는 **HTML을 해석하지 않습니다**. 모든 노드를 `textContent`로만 만들기 때문에 에이전트가 무엇을 출력하든 마크업이 될 수 없습니다.
+- 터미널 fidelity: 펜스 안은 원본 그대로, 들여쓴 줄(디프 `- old line`, 서브 항목)은 목록으로 바꾸지 않고, 마크다운 블록은 빈 줄 뒤에서만 시작합니다. 그래서 셸 주석 `# ...`, 이어쓰기 `> ...`, 디프가 제목·인용·목록으로 오인되지 않습니다.
 
 ## 저장소 구조
 
@@ -40,8 +54,8 @@ herdr-relay/
 │   ├── pyproject.toml          # 패키지/의존성
 │   ├── requirements.txt        # Pi에 설치할 고정 버전
 │   └── app/
-│       ├── config.py           # 설정 + 불변 4-명령 allowlist + 셸 인용
-│       ├── ssh_client.py       # asyncssh 영속 세션/재연결 + MockHerdrTransport
+│       ├── config.py           # 설정(+ SSH_HOSTS/서버 라벨 검증) + 불변 4-명령 allowlist + 셸 인용
+│       ├── ssh_client.py       # 서버별 asyncssh 세션 풀/재연결 + 두 대짜리 MockHerdrTransport
 │       ├── herdr.py            # herdr CLI 래퍼·JSON 파서·델타 계산
 │       ├── db.py               # SQLite WAL, 스냅샷·메시지·이벤트
 │       ├── poller.py           # 활성 WebSocket이 있을 때만 폴링/브로드캐스트
@@ -59,9 +73,10 @@ herdr-relay/
 │       ├── kvpn-split.service
 │       └── herdr-relay.service
 ├── pytest.ini                  # 테스트 경로/파이썬 경로
-├── tests/                      # 72개 테스트 (Mock 모드, 네트워크 불필요)
+├── tests/                      # 94개 테스트 (Mock 모드, 네트워크 불필요)
 │   ├── test_herdr_allowlist.py
 │   ├── test_delta_sync.py
+│   ├── test_multiserver.py     # 서버 라벨/ID/라우팅/캐시 보호
 │   └── test_api_ws.py
 └── docs/
     ├── architecture.png
@@ -83,7 +98,7 @@ RELAY_MODE=mock .venv/bin/uvicorn --app-dir backend app.main:app --host 127.0.0.
 # 또는: cd backend && RELAY_MODE=mock ../.venv/bin/python -m app   (.env의 HOST/PORT 사용)
 ```
 
-브라우저에서 <http://127.0.0.1:8787/frontend/> 를 엽니다. 가짜 에이전트 4개(`reviewer` 작업 중, `builder` 승인 대기, `docs` 완료, `w2:p1` 대기)가 뜨고, 승인/취소/중지를 누르면 상태가 바뀌며 출력이 한 줄씩 흘러갑니다.
+브라우저에서 <http://127.0.0.1:8787/frontend/> 를 엽니다. 가짜 서버 두 대(`gpu-node-01`, `gpu-node-02`)에 에이전트 6개가 뜹니다 — `builder`·`eval` 승인 대기, `reviewer`·`trainer` 작업 중, `docs` 완료(마크다운 표·코드 블록), 무명 셸 대기. 승인/취소/중지를 누르면 상태가 바뀌며 출력이 한 줄씩 흘러갑니다.
 
 ```bash
 curl -s localhost:8787/api/health | python3 -m json.tool
@@ -116,7 +131,9 @@ nano ~/herdr-relay/.env
 | `RELAY_MODE` | `ssh` (실서버) 또는 `mock` |
 | `KVPN_HOST` / `KVPN_USER` | `kvpn.kaist.ac.kr`, KAIST 계정 |
 | `LAB_SUBNETS` | 연구실 서버 대역만 터널링 (예: `10.10.0.0/16`) |
-| `SSH_HOST` / `SSH_USER` / `SSH_PORT` | 연구실 서버 접속 정보 |
+| `SSH_HOST` / `SSH_USER` / `SSH_PORT` | 서버 한 대일 때 접속 정보 |
+| `SSH_HOSTS` | 서버 여러 대: `label=host[:port]` 쉼표 구분 (설정하면 `SSH_HOST`보다 우선) |
+| `MOCK_SERVERS` | `RELAY_MODE=mock`일 때 가짜 서버 라벨 (기본 `gpu-node-01,gpu-node-02`) |
 | `SSH_KEY_PATH` | Pi의 개인키 경로 (비밀번호 없는 키 권장) |
 | `SSH_KNOWN_HOSTS` | 호스트 키 검증용 known_hosts (첫 테스트 후 반드시 설정) |
 | `HERDR_BIN` | 보통 `herdr`. PATH에 없으면 절대경로(예: `/home/lab/.local/bin/herdr`). `~`는 셸에서 확장되지 않으므로 쓰지 않습니다 |
@@ -197,6 +214,20 @@ curl -H "X-Relay-Token: $RELAY_TOKEN" https://herdr.example.com/api/health
 
 PWA는 URL에 `?token=...`을 한 번 붙여 열면 localStorage에 저장하고 이후 요청에 자동으로 실어 보냅니다.
 
+## 서버가 여러 대일 때
+
+한 중계기가 여러 연구실 서버를 동시에 볼 수 있습니다. 라벨과 호스트를 적으면 서버별로 SSH 세션을 하나씩 유지합니다.
+
+```dotenv
+SSH_HOSTS=gpu-node-01=10.10.1.5,gpu-node-02=10.10.1.6:2222
+```
+
+- 라벨은 폰에 그대로 뜨며 `A-Za-z0-9._-`(32자 이내)만 허용합니다. 호스트도 같은 규칙으로 검증해 `.env` 오타가 셸로 가지 않습니다.
+- 목록은 **확인 필요 → 서버별 섹션** 순서로 묶이고, 채팅 상단에는 `gpu-node-01 · codex · 완료`가 표시됩니다.
+- **에이전트 id**: 서버가 한 대면 지금까지처럼 herdr 이름 그대로(`reviewer`)이고, 두 대 이상이면 DB 기본키·채팅 URL이 겹치지 않도록 `서버:이름`(`gpu-node-02:reviewer`)이 됩니다. `read`/`prompt`/`send-keys`에 실제로 나가는 값은 캐시가 들고 있는 herdr 이름(`reviewer`)이고, 그 명령은 해당 서버의 세션으로만 보냅니다.
+- 한 서버가 응답하지 않아도 나머지 서버 목록은 그대로 뜨고, 응답 없는 서버의 방은 캐시에서 지우지 않습니다(다시 붙으면 이어짐). 모든 서버가 실패할 때만 오류입니다.
+- 기존 단일 서버 캐시(`schema_version=1`)는 SQLite에 `server` 열을 더하는 방식으로 그 자리에서 마이그레이션됩니다.
+
 ## herdr CLI가 필요한 것
 
 이 중계기는 `herdr` CLI의 다음 네 명령만 사용합니다.
@@ -218,7 +249,7 @@ herdr agent send-keys <name|w1:p2> enter|esc|ctrl+c
 | Method | Path | 설명 |
 | --- | --- | --- |
 | GET | `/api/health` | 모드, DB(WAL) 상태, 폴러 카운터, allowlist. `?probe=1`이면 실제 `herdr` 왕복까지 확인 |
-| GET | `/api/agents` | 캐시된 에이전트 목록(blocked 우선). `?refresh=true`면 herdr 재조회 |
+| GET | `/api/agents` | 캐시된 에이전트 목록(blocked 우선, 각 행에 `server`). `?refresh=true`면 herdr 재조회 |
 | POST | `/api/refresh` | 목록 강제 갱신 |
 | GET | `/api/agents/{id}/messages?limit=200&before_id=` | SQLite 히스토리(오래된→새 순) |
 | POST | `/api/agents/{id}/prompt` | `{"text":"..."}` → `herdr agent prompt` |
@@ -232,7 +263,8 @@ WebSocket 프레임은 모두 JSON이고, 클라이언트가 `"ping"`을 보내�
 
 - **명령은 4개뿐**: `list`, `read`, `prompt`, `send-keys`. 이 집합은 `config.py`의 `frozenset`으로 고정되어 있고 환경변수로 늘릴 수 없습니다. 셸 실행 경로 자체가 없습니다.
 - **모든 인자는 `shlex.quote`**: 에이전트 이름/텍스트에 `$(...)`, `;`, 백틱, 공백이 들어와도 원격에서는 하나의 argv로만 전달됩니다.
-- **타깃 검증**: `[a-z][a-z0-9_-]{0,31}` 또는 `w1:p2` 형식만 허용합니다.
+- **타깃 검증**: `[a-z][a-z0-9_-]{0,31}` 또는 `w1:p2` 형식만 허용합니다. 셸로 나가는 값은 캐시가 가진 herdr 이름이고, API가 받은 복합 id(`서버:이름`)를 그대로 셸에 넘기지 않습니다.
+- **서버 설정 검증**: `SSH_HOSTS`의 라벨·호스트는 시작 시점에 정규식으로 검사합니다. 라벨은 `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`, 호스트는 공백·세미콜론·달러·백틱을 허용하지 않습니다.
 - **키 검증**: `enter`, `esc`, `ctrl+c`만 허용합니다.
 - **SSH**: 키 기반 인증 권장. 첫 테스트 뒤 `SSH_KNOWN_HOSTS`를 설정해 호스트 키를 고정하세요. (미설정 시 편의를 위해 검증을 끕니다 — 신뢰할 수 있는 망에서만.)
 - **노출**: 기본 바인딩은 `127.0.0.1`. 외부 노출은 Tailscale 또는 Cloudflare Access 뒤에서만 하고, `RELAY_TOKEN`을 함께 켜세요.
@@ -258,6 +290,7 @@ cd projects/herdr-relay
 
 - `test_herdr_allowlist.py` — 허용된 4개 명령만 통과, 셸 인젝션/타깃/키 거부, SSH 명령 조립, 끊김 후 재연결
 - `test_delta_sync.py` — WAL 모드, 델타 병합(중복 없음), 롤링 윈도우, 페이지네이션, 재시작 후 유지
+- `test_multiserver.py` — `SSH_HOSTS` 파싱/거부, 단일 서버 하위호환 id, 서버별 라우팅, 동명 에이전트 분리, 응답 없는 서버 캐시 보존, 스키마 마이그레이션, mock 마크다운 픽스처
 - `test_api_ws.py` — Mock 모드 REST/WebSocket, 프롬프트·승인·취소·중지, 히스토리, 정적 파일, 토큰 보호, **클라이언트가 없을 때 폴링 0회**
 
 모든 테스트는 `RELAY_MODE=mock`으로 돌며 네트워크·연구실 서버가 필요 없습니다.

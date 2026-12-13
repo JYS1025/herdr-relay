@@ -192,13 +192,35 @@ function displayContent(msg) {
   return msg.content;
 }
 
+/* A conversation-list preview: the last line that reads as text, with the
+   markdown an agent emits stripped down to plain words. */
+function plainLine(line) {
+  return String(line)
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/^>\s?/, "")
+    .replace(/^[-*+]\s+/, "")
+    .replace(/^\d{1,3}[.)]\s+/, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isFence(line) {
+  return /^\s*```/.test(line);
+}
+
 function lastLine(text) {
-  const lines = String(text || "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const line = lines.length ? lines[lines.length - 1] : "";
-  return line.length > 80 ? line.slice(0, 79) + "…" : line;
+  const lines = String(text || "").split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const raw = lines[index];
+    if (!raw.trim() || isFence(raw) || isTableDivider(raw)) continue;
+    const plain = plainLine(raw);
+    if (!plain) continue;
+    return plain.length > 80 ? plain.slice(0, 79) + "…" : plain;
+  }
+  return "";
 }
 
 function toast(text, ms = 3200) {
@@ -254,7 +276,27 @@ function agentName(agent) {
   return agent.display_name || agent.name || agent.pane_id || "에이전트";
 }
 
-function buildRow(agent) {
+function agentServer(agent) {
+  return String(agent.server || "").trim();
+}
+
+function hasSeveralServers(agents) {
+  return new Set(agents.map(agentServer).filter(Boolean)).size > 1;
+}
+
+/* Inset grouped sections in server order: insertion order of the incoming
+   list, so a section keeps the status ordering the server sent. */
+function groupByServer(agents) {
+  const groups = new Map();
+  for (const agent of agents) {
+    const key = agentServer(agent);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(agent);
+  }
+  return [...groups.entries()];
+}
+
+function buildRow(agent, options = {}) {
   const status = agent.status || "idle";
   const preview = previewOf(agent);
 
@@ -283,6 +325,14 @@ function buildRow(agent) {
     kind.className = "row-kind";
     kind.textContent = agent.kind;
     top.appendChild(kind);
+  }
+  /* Inside the "확인 필요" section the row is away from its server section,
+     so it carries the machine it lives on instead. */
+  if (options.tagServer && agentServer(agent)) {
+    const server = document.createElement("span");
+    server.className = "row-server";
+    server.textContent = agentServer(agent);
+    top.appendChild(server);
   }
   const time = document.createElement("span");
   time.className = "row-time";
@@ -317,7 +367,7 @@ function buildRow(agent) {
   return row;
 }
 
-function buildGroup(label, agents) {
+function buildGroup(label, agents, options = {}) {
   const group = document.createElement("section");
   group.className = "group";
 
@@ -330,7 +380,7 @@ function buildGroup(label, agents) {
 
   const body = document.createElement("div");
   body.className = "group-body";
-  for (const agent of agents) body.appendChild(buildRow(agent));
+  for (const agent of agents) body.appendChild(buildRow(agent, options));
 
   group.appendChild(body);
   return group;
@@ -345,7 +395,10 @@ function updateListSub() {
   const blocked = all.filter((agent) => agent.status === "blocked").length;
   const working = all.filter((agent) => agent.status === "working").length;
   const tail = blocked ? `확인 필요 ${blocked}` : working ? `작업 중 ${working}` : "확인 필요 없음";
-  el.listSub.textContent = `${all.length}개 에이전트 · ${tail}`;
+  const servers = new Set(all.map(agentServer).filter(Boolean)).size;
+  const lead =
+    servers > 1 ? `${servers}개 서버 · ${all.length}개 에이전트` : `${all.length}개 에이전트`;
+  el.listSub.textContent = `${lead} · ${tail}`;
 }
 
 function showEmpty(main, sub) {
@@ -387,16 +440,27 @@ function renderAgents() {
   }
   el.empty.classList.add("hidden");
 
-  if (state.filter === "blocked") {
-    el.agentList.appendChild(buildGroup("", blocked));
-  } else if (state.filter === "working") {
-    el.agentList.appendChild(buildGroup("", visible));
-  } else if (blocked.length) {
-    el.agentList.appendChild(buildGroup("확인 필요", blocked));
+  const multi = hasSeveralServers(all);
+
+  if (state.filter === "all") {
+    const blocked = visible.filter((agent) => agent.status === "blocked");
     const rest = visible.filter((agent) => agent.status !== "blocked");
-    if (rest.length) el.agentList.appendChild(buildGroup("다른 에이전트", rest));
-  } else {
-    el.agentList.appendChild(buildGroup("모든 에이전트", visible));
+    /* Someone is waiting on the phone: those rooms come first, each labelled
+       with the machine it is on. Everything else is grouped by server, the way
+       an inset grouped table lists one section per source. */
+    if (blocked.length) {
+      el.agentList.appendChild(buildGroup("확인 필요", blocked, { tagServer: multi }));
+    }
+    for (const [server, agents] of groupByServer(rest)) {
+      el.agentList.appendChild(
+        buildGroup(server || (blocked.length ? "다른 에이전트" : "모든 에이전트"), agents)
+      );
+    }
+    return;
+  }
+
+  for (const [server, agents] of groupByServer(visible)) {
+    el.agentList.appendChild(buildGroup(server, agents));
   }
 }
 
@@ -548,13 +612,313 @@ function handleRoomFrame(data) {
   }
 }
 
+/* ------------------------------------------- markdown in agent bubbles
+
+   A herdr room shows a terminal, and what a coding agent prints is markdown:
+   headings, tables, fenced blocks, diffs.  Agent bubbles therefore get this
+   small renderer — no dependency, and it only ever creates text nodes, so the
+   output of an agent can never become markup on the phone (no innerHTML, no
+   HTML parsing anywhere).  User bubbles stay plain text. */
+
+const INLINE_TOKEN = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g;
+
+function splitRow(line) {
+  let text = String(line).trim();
+  if (!text.includes("|")) return null;
+  if (text.startsWith("|")) text = text.slice(1);
+  if (text.endsWith("|")) text = text.slice(0, -1);
+  return text.split("|").map((cell) => cell.trim());
+}
+
+function isTableDivider(line) {
+  const cells = splitRow(line);
+  return Boolean(cells && cells.length) && cells.every((cell) => /^:?-{2,}:?$/.test(cell));
+}
+
+/* Bold and inline code; everything else stays the literal characters. */
+function appendInline(parent, text) {
+  const source = text == null ? "" : String(text);
+  let cursor = 0;
+  INLINE_TOKEN.lastIndex = 0;
+  let match = INLINE_TOKEN.exec(source);
+  while (match) {
+    if (match.index > cursor) {
+      parent.appendChild(document.createTextNode(source.slice(cursor, match.index)));
+    }
+    const token = match[0];
+    if (token.startsWith("**")) {
+      const strong = document.createElement("strong");
+      strong.textContent = token.slice(2, -2);
+      parent.appendChild(strong);
+    } else {
+      const code = document.createElement("code");
+      code.className = "md-code";
+      code.textContent = token.slice(1, -1);
+      parent.appendChild(code);
+    }
+    cursor = match.index + token.length;
+    match = INLINE_TOKEN.exec(source);
+  }
+  if (cursor < source.length) {
+    parent.appendChild(document.createTextNode(source.slice(cursor)));
+  }
+}
+
+function codeCard(body, language) {
+  const card = document.createElement("div");
+  card.className = "code";
+
+  const bar = document.createElement("div");
+  bar.className = "code-bar";
+  const label = document.createElement("span");
+  label.className = "code-lang";
+  label.textContent = language || "terminal";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "code-copy";
+  copy.textContent = "복사";
+  copy.setAttribute("aria-label", "코드 복사");
+  copy.dataset.copy = body;
+  bar.append(label, copy);
+
+  const pre = document.createElement("pre");
+  pre.className = "code-pre";
+  const code = document.createElement("code");
+  code.textContent = body;
+  pre.appendChild(code);
+
+  /* Mark the card when a line runs past the edge, so the fade (and the
+     horizontal scroll it hints at) appears only when it is true. */
+  const markOverflow = () => {
+    const beyond = pre.scrollLeft + pre.clientWidth < pre.scrollWidth - 2;
+    card.classList.toggle("is-scroll", beyond);
+  };
+  pre.addEventListener("scroll", markOverflow, { passive: true });
+  requestAnimationFrame(() => {
+    card.classList.toggle("is-scroll", pre.scrollWidth > pre.clientWidth + 1);
+  });
+
+  card.append(bar, pre);
+  return card;
+}
+
+function tableCard(header, aligns, rows) {
+  const wrap = document.createElement("div");
+  wrap.className = "tbl-wrap";
+  const table = document.createElement("table");
+  table.className = "md-table";
+
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  header.forEach((cell, index) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    if (aligns[index]) th.style.textAlign = aligns[index];
+    appendInline(th, cell);
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    for (let index = 0; index < header.length; index += 1) {
+      const td = document.createElement("td");
+      if (aligns[index]) td.style.textAlign = aligns[index];
+      appendInline(td, row[index] === undefined ? "" : row[index]);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function renderRich(raw) {
+  const root = document.createElement("div");
+  root.className = "md";
+  const lines = String(raw == null ? "" : raw).replace(/\r\n?/g, "\n").split("\n");
+  let paragraphs = [];
+  /* A markdown block opens only where a blank line (or the top of the message)
+     does.  A pane prints `- old line` in a diff, `> ` as a continuation prompt
+     and `# comment` as a shell comment; none of those may become a bullet, a
+     quote or a heading just because they sit at column 0. */
+  let freshBlock = true;
+
+  const flush = () => {
+    if (!paragraphs.length) return;
+    const block = document.createElement("p");
+    block.className = "md-p";
+    appendInline(block, paragraphs.join("\n"));
+    root.appendChild(block);
+    paragraphs = [];
+  };
+
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+
+    const fence = line.match(/^\s*```\s*([^\s`]*)/);
+    if (fence) {
+      flush();
+      const body = [];
+      index += 1;
+      while (index < lines.length && !isFence(lines[index])) {
+        body.push(lines[index]);
+        index += 1;
+      }
+      if (index < lines.length) index += 1; // closing fence
+      root.appendChild(codeCard(body.join("\n"), fence[1].toLowerCase()));
+      freshBlock = true;
+      continue;
+    }
+
+    if (!line.trim()) {
+      flush();
+      freshBlock = true;
+      index += 1;
+      continue;
+    }
+
+    /* A table is only a table when a divider row follows the header. */
+    if (
+      line.includes("|") &&
+      index + 1 < lines.length &&
+      isTableDivider(lines[index + 1])
+    ) {
+      flush();
+      const header = splitRow(line) || [];
+      const aligns = (splitRow(lines[index + 1]) || []).map((cell) => {
+        const left = cell.startsWith(":");
+        const right = cell.endsWith(":");
+        if (left && right) return "center";
+        if (right) return "right";
+        return "";
+      });
+      const rows = [];
+      index += 2;
+      while (
+        index < lines.length &&
+        lines[index].trim() &&
+        lines[index].includes("|") &&
+        !isFence(lines[index])
+      ) {
+        const cells = splitRow(lines[index]);
+        if (!cells) break;
+        rows.push(cells);
+        index += 1;
+      }
+      root.appendChild(tableCard(header, aligns, rows));
+      freshBlock = true;
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading && freshBlock) {
+      flush();
+      const level = Math.min(heading[1].length, 3);
+      const node = document.createElement("h" + level);
+      node.className = "md-h md-h" + level;
+      appendInline(node, heading[2].trim());
+      root.appendChild(node);
+      freshBlock = true;
+      index += 1;
+      continue;
+    }
+
+    if (freshBlock && /^>\s?/.test(line)) {
+      flush();
+      const quote = [];
+      while (index < lines.length && /^>\s?/.test(lines[index])) {
+        quote.push(lines[index].replace(/^>\s?/, ""));
+        index += 1;
+      }
+      const node = document.createElement("blockquote");
+      node.className = "md-quote";
+      quote.forEach((entry, position) => {
+        if (position) node.appendChild(document.createElement("br"));
+        appendInline(node, entry);
+      });
+      root.appendChild(node);
+      freshBlock = true;
+      continue;
+    }
+
+    /* Lists start at the left margin: an indented terminal line such as a diff
+       marker or the sub-items of an agent's plan keeps its spacing instead. */
+    const ordered = freshBlock ? line.match(/^(\d{1,3})[.)]\s+(.*)$/) : null;
+    const bullet = freshBlock ? line.match(/^[-*+]\s+(.*)$/) : null;
+    if (ordered || bullet) {
+      flush();
+      const pattern = ordered ? /^(\d{1,3})[.)]\s+(.*)$/ : /^[-*+]\s+(.*)$/;
+      const node = document.createElement(ordered ? "ol" : "ul");
+      node.className = "md-list";
+      if (ordered) {
+        const start = Number(ordered[1]);
+        if (start !== 1) node.start = start;
+      }
+      while (index < lines.length) {
+        const item = lines[index].match(pattern);
+        if (!item) break;
+        const li = document.createElement("li");
+        appendInline(li, (ordered ? item[2] : item[1]).trim());
+        node.appendChild(li);
+        index += 1;
+      }
+      root.appendChild(node);
+      freshBlock = true;
+      continue;
+    }
+
+    paragraphs.push(line);
+    freshBlock = false;
+    index += 1;
+  }
+
+  flush();
+  return root;
+}
+
+/* Paint one bubble: agent output through the renderer, everything else as
+   literal text.  Returns true when the bubble holds a table or code card. */
+function paintBubble(node, role, text) {
+  node.textContent = "";
+  if (role !== "agent") {
+    node.textContent = text; // iMessage plain text, never parsed
+    return false;
+  }
+  const rich = renderRich(text);
+  node.appendChild(rich);
+  return Boolean(rich.querySelector(".md-table, .code"));
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.opacity = "0";
+  document.body.appendChild(field);
+  field.select();
+  field.setSelectionRange(0, text.length);
+  const ok = document.execCommand("copy");
+  field.remove();
+  if (!ok) throw new Error("copy failed");
+}
+
 /* --------------------------------------------------------------- messages */
 
 function mergeOutput(previous, next) {
-  return (previous + "\n" + next)
-    .replace(/[ \t]+$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/^\n+/, "");
+  /* Newlines are not collapsed here: the renderer keeps fenced code exact and
+     ignores runs of blank lines between blocks. */
+  return (previous + "\n" + next).replace(/[ \t]+$/gm, "").replace(/^\n+/, "");
 }
 
 function resetConversation() {
@@ -599,17 +963,21 @@ function appendMessage(msg, live) {
 
   const last = state.lastBubble;
   if (msg.role === "agent" && last && last.role === "agent") {
-    // Terminal deltas are one block of output, not eight bubbles.
-    last.node.textContent = mergeOutput(last.node.textContent, msg.content);
+    // Terminal deltas are one block of output, not eight bubbles.  Re-rendering
+    // the merged text lets a table or fence that arrived in pieces close up.
+    last.raw = mergeOutput(last.raw, msg.content);
+    const wide = paintBubble(last.node, "agent", last.raw);
+    last.wrap.classList.toggle("wide", wide);
   } else {
     const wrap = document.createElement("div");
     wrap.className = "msg " + msg.role + (last && last.role !== msg.role ? " sep" : "");
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.textContent = displayContent(msg);
+    const wide = paintBubble(bubble, msg.role, displayContent(msg));
+    wrap.classList.toggle("wide", wide);
     wrap.appendChild(bubble);
     el.messages.appendChild(wrap);
-    state.lastBubble = { role: msg.role, node: bubble };
+    state.lastBubble = { role: msg.role, node: bubble, wrap, raw: msg.content };
   }
 
   state.lastTs = msg.created_at;
@@ -655,7 +1023,9 @@ function updateChatHeader() {
 
   el.chatName.textContent = agentName(agent);
   el.chatSub.textContent = "";
-  if (agent.kind) el.chatSub.append(agent.kind + " · ");
+  // server · kind · status, so two rooms with the same name stay apart
+  const lead = [agentServer(agent), agent.kind].filter(Boolean);
+  if (lead.length) el.chatSub.append(lead.join(" · ") + " · ");
   const word = document.createElement("span");
   word.className = "st-" + status;
   word.textContent = STATUS_LABEL[status] || "대기";
@@ -843,6 +1213,19 @@ el.chatRefresh.addEventListener("click", async () => {
 });
 
 el.messages.addEventListener("scroll", updateBadge, { passive: true });
+el.messages.addEventListener("click", async (event) => {
+  const button = event.target.closest(".code-copy");
+  if (!button) return;
+  try {
+    await copyText(button.dataset.copy || "");
+    button.textContent = "복사됨";
+    setTimeout(() => {
+      button.textContent = "복사";
+    }, 1400);
+  } catch (_) {
+    toast("복사하지 못했습니다.");
+  }
+});
 el.listScroll.addEventListener(
   "scroll",
   () => {

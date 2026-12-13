@@ -18,6 +18,9 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
     values = dict(
         _env_file=None,
         relay_mode="mock",
+        # One scripted machine keeps agent ids as bare names, exactly as a
+        # single-server relay always behaved. Multi-server tests opt in.
+        mock_servers="gpu-node-01",
         sqlite_path=str(tmp_path / "relay.db"),
         poll_interval_ms=30,
         list_refresh_ms=60,

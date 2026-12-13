@@ -24,26 +24,27 @@ from app.ssh_client import CommandResult, SSHHerdrTransport
 class RecordingTransport:
     """Records the semantic commands the client asks for."""
 
-    def __init__(self):
-        self.calls: list[tuple[str, list[str]]] = []
-
-    async def run(self, subcommand, args, timeout=None):
-        self.calls.append((subcommand, list(args)))
-        if subcommand == "list":
-            return CommandResult.ok(
+    def __init__(self, servers: list[str] | None = None, agents: dict[str, list] | None = None):
+        self.calls: list[tuple[str, list[str], str | None]] = []
+        self.servers = servers if servers is not None else ["gpu-node-01"]
+        self.agents = agents or {
+            "gpu-node-01": [
                 {
-                    "result": {
-                        "agents": [
-                            {
-                                "pane_id": "w1:p1",
-                                "name": "reviewer",
-                                "agent": "claude",
-                                "agent_status": "working",
-                            }
-                        ]
-                    }
+                    "pane_id": "w1:p1",
+                    "name": "reviewer",
+                    "agent": "claude",
+                    "agent_status": "working",
                 }
-            )
+            ]
+        }
+
+    def server_labels(self) -> list[str]:
+        return list(self.servers)
+
+    async def run(self, subcommand, args, timeout=None, server=None):
+        self.calls.append((subcommand, list(args), server))
+        if subcommand == "list":
+            return CommandResult.ok({"result": {"agents": self.agents.get(server or "", [])}})
         if subcommand == "read":
             return CommandResult.ok({"result": {"read": {"text": "hello\n"}}})
         return CommandResult.ok({"result": {"agent": {"pane_id": args[0], "name": args[0]}}})
@@ -140,9 +141,12 @@ def test_herdr_client_uses_only_allowlisted_subcommands(settings):
     transport = RecordingTransport()
     client = HerdrClient(transport, settings)
 
-    agents = run(client.list_agents())
-    assert agents[0].id == "reviewer"
-    assert agents[0].status == "working"
+    listing = run(client.list_agents())
+    assert listing.agents[0].id == "reviewer"
+    assert listing.agents[0].status == "working"
+    assert listing.agents[0].server == "gpu-node-01"
+    assert listing.servers == ["gpu-node-01"]
+    assert listing.servers_ok == {"gpu-node-01"}
 
     text = run(client.read("w1:p1"))
     assert text == "hello\n"
@@ -152,6 +156,7 @@ def test_herdr_client_uses_only_allowlisted_subcommands(settings):
     assert key == "enter"
 
     assert [call[0] for call in transport.calls] == ["list", "read", "prompt", "send-keys"]
+    assert transport.calls[0][2] == "gpu-node-01"
     assert transport.calls[1][1] == [
         "w1:p1",
         "--source",

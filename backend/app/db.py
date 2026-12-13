@@ -18,7 +18,7 @@ from typing import Any, Iterable, Tuple
 
 from .herdr import HerdrAgent, diff_append, split_chunks
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS agents (
     name TEXT,
     display_name TEXT NOT NULL,
     pane_id TEXT NOT NULL,
+    server TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL,
     raw_status TEXT,
     kind TEXT,
@@ -89,6 +90,7 @@ def _row_to_agent(row: sqlite3.Row, preview: bool = False) -> dict[str, Any]:
         "name": row["name"],
         "display_name": row["display_name"],
         "pane_id": row["pane_id"],
+        "server": row["server"] or "",
         "status": row["status"],
         "raw_status": row["raw_status"],
         "kind": row["kind"],
@@ -124,11 +126,23 @@ class Database:
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.execute("PRAGMA busy_timeout=5000")
             self._conn.executescript(SCHEMA)
+            self._migrate()
             self._conn.execute(
-                "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
+                "INSERT INTO meta (key, value) VALUES ('schema_version', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (str(SCHEMA_VERSION),),
             )
             self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Bring a schema-1 cache from a single-server install forward in place."""
+        columns = {
+            row[1] for row in self._conn.execute("PRAGMA table_info(agents)").fetchall()
+        }
+        if "server" not in columns:
+            self._conn.execute(
+                "ALTER TABLE agents ADD COLUMN server TEXT NOT NULL DEFAULT ''"
+            )
 
     # ------------------------------------------------------------------ setup
     @property
@@ -143,14 +157,18 @@ class Database:
 
     # ----------------------------------------------------------------- agents
     def upsert_agents(
-        self, agents: Iterable[HerdrAgent], now: float | None = None
+        self,
+        agents: Iterable[HerdrAgent],
+        now: float | None = None,
+        servers_ok: set[str] | None = None,
     ) -> Tuple[list[dict[str, Any]], list[str]]:
         """Store a snapshot; return (changed agents, removed agent ids).
 
-        A non-empty snapshot is authoritative: agents that are no longer in
-        ``herdr agent list`` (closed pane, renamed agent) are removed so the
-        phone does not keep stale rooms. An empty result is treated as a bad
-        read and never wipes the cache.
+        A non-empty snapshot is authoritative **for the servers that answered**:
+        agents that are no longer in `herdr agent list` on those servers (closed
+        pane, renamed agent) are removed so the phone does not keep stale rooms.
+        A server that failed to answer keeps its cached rooms (``servers_ok``),
+        and an empty snapshot never wipes the cache.
         """
         now = time.time() if now is None else now
         changed: list[dict[str, Any]] = []
@@ -163,14 +181,15 @@ class Database:
                 ).fetchone()
                 self._conn.execute(
                     """
-                    INSERT INTO agents (id, name, display_name, pane_id, status,
+                    INSERT INTO agents (id, name, display_name, pane_id, server, status,
                         raw_status, kind, title, cwd, workspace_id, tab_id,
                         focused, interactive_ready, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         name = excluded.name,
                         display_name = excluded.display_name,
                         pane_id = excluded.pane_id,
+                        server = excluded.server,
                         status = excluded.status,
                         raw_status = excluded.raw_status,
                         kind = excluded.kind,
@@ -187,6 +206,7 @@ class Database:
                         agent.name,
                         agent.display_name,
                         agent.pane_id,
+                        agent.server,
                         agent.status,
                         agent.raw_status,
                         agent.kind,
@@ -210,9 +230,13 @@ class Database:
             removed: list[str] = []
             if incoming:
                 keep = {agent.id for agent in incoming}
-                for row in self._conn.execute("SELECT id FROM agents").fetchall():
-                    if row["id"] not in keep:
-                        removed.append(row["id"])
+                for row in self._conn.execute("SELECT id, server FROM agents").fetchall():
+                    if row["id"] in keep:
+                        continue
+                    if servers_ok is not None and (row["server"] or "") not in servers_ok:
+                        continue  # that server did not answer; keep its cache
+                    removed.append(row["id"])
+                removed.sort()
                 for agent_id in removed:
                     self._conn.execute("DELETE FROM agents WHERE id = ?", (agent_id,))
             self._conn.commit()
@@ -242,6 +266,28 @@ class Database:
                 "SELECT * FROM agents WHERE id = ?", (agent_id,)
             ).fetchone()
         return _row_to_agent(row) if row else None
+
+    def agent_route(self, agent_id: str) -> tuple[str, str] | None:
+        """(server, herdr target) for one cached agent id, or None if unknown.
+
+        The target is the herdr name or pane id — never the relay's own id,
+        which carries a server prefix once more than one server is watched.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT server, name, pane_id FROM agents WHERE id = ?", (agent_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return ((row["server"] or ""), (row["name"] or row["pane_id"] or agent_id))
+
+    def server_names(self) -> list[str]:
+        """Distinct server labels currently in the cache, for the API/UI."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT server FROM agents WHERE server != '' ORDER BY server"
+            ).fetchall()
+        return [str(row[0]) for row in rows]
 
     def set_agent_status(
         self, agent_id: str, status: str, raw_status: str, now: float | None = None

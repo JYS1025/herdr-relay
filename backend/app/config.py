@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import re
 import shlex
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Sequence
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -36,6 +37,82 @@ ALLOWED_KEYS: frozenset[str] = frozenset(KEY_ACTIONS.values())
 AGENT_TARGET_RE = re.compile(r"^(?:[a-z][a-z0-9_-]{0,31}|w[0-9]+:p[0-9]+)$")
 #: The herdr binary may be a bare name or an absolute/relative path, never a shell fragment.
 HERDR_BIN_RE = re.compile(r"^[A-Za-z0-9_./+-]+$")
+
+#: A server label reaches the phone and the log, so it stays a plain name.
+SERVER_LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+#: A host name or IP literal that ssh can take; never a shell fragment.
+SSH_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$")
+
+#: Two scripted machines in mock mode, so server grouping is visible in the UI.
+DEFAULT_MOCK_SERVERS = "gpu-node-01,gpu-node-02"
+
+
+@dataclass(frozen=True)
+class ServerSpec:
+    """One server the relay may reach: a label for humans, a host for ssh."""
+
+    label: str
+    host: str
+    port: int = 22
+    user: str = ""
+
+
+def parse_ssh_hosts(
+    value: str, default_port: int = 22, default_user: str = ""
+) -> list[ServerSpec]:
+    """Parse ``SSH_HOSTS``: comma-separated ``label=host[:port]`` entries.
+
+    A bare ``host`` is accepted and reproduces the old single-server
+    ``SSH_HOST`` behaviour; the label then defaults to the host.  Labels are
+    validated because they are shown in the UI, and hosts because they reach
+    ssh: neither may carry shell or URL syntax.
+    """
+    servers: list[ServerSpec] = []
+    labels: set[str] = set()
+    for raw in str(value or "").split(","):
+        entry = raw.strip()
+        if not entry:
+            continue
+        label, sep, host = entry.partition("=")
+        if not sep:
+            label, host = "", label
+        label, host = label.strip(), host.strip()
+        port = int(default_port)
+        if host.count(":") == 1:  # host:port; IPv6 literals keep their colons
+            host, _, port_text = host.partition(":")
+            host = host.strip()
+            port_text = port_text.strip()
+            if not port_text.isdigit():
+                raise ValueError(f"SSH_HOSTS entry has a non-numeric port: {entry!r}")
+            port = int(port_text)
+        if not label:
+            label = host
+        if not SERVER_LABEL_RE.fullmatch(label):
+            raise ValueError(f"SSH_HOSTS label is not a plain name: {label!r}")
+        if not SSH_HOST_RE.fullmatch(host):
+            raise ValueError(f"SSH_HOSTS host is not a plain host name: {host!r}")
+        if not 0 < port < 65536:
+            raise ValueError(f"SSH_HOSTS port is out of range: {port}")
+        if label in labels:
+            raise ValueError(f"duplicate SSH_HOSTS label: {label!r}")
+        labels.add(label)
+        servers.append(ServerSpec(label=label, host=host, port=port, user=default_user))
+    return servers
+
+
+def parse_mock_servers(value: str) -> list[str]:
+    """Parse ``MOCK_SERVERS``: comma-separated server labels for RELAY_MODE=mock."""
+    labels: list[str] = []
+    for part in str(value or "").split(","):
+        label = part.strip()
+        if not label:
+            continue
+        if not SERVER_LABEL_RE.fullmatch(label):
+            raise ValueError(f"MOCK_SERVERS label is not a plain name: {label!r}")
+        if label in labels:
+            raise ValueError(f"duplicate MOCK_SERVERS label: {label!r}")
+        labels.append(label)
+    return labels or list(DEFAULT_MOCK_SERVERS.split(","))
 
 
 class CommandNotAllowed(ValueError):
@@ -115,14 +192,22 @@ class Settings(BaseSettings):
     kvpn_user: str = ""
     lab_subnets: str = ""
 
-    # --- SSH into the lab server -----------------------------------------
+    # --- SSH into the lab server(s) --------------------------------------
+    # SSH_HOST is the single-server form; SSH_HOSTS adds more:
+    #   SSH_HOSTS=gpu-node-01=10.10.1.5,gpu-node-02=10.10.1.6:2222
+    # When SSH_HOSTS is set it wins; SSH_HOST alone keeps working unchanged.
     ssh_host: str = ""
+    ssh_hosts: str = ""
     ssh_port: int = 22
     ssh_user: str = ""
     ssh_key_path: str = ""
     ssh_known_hosts: str = ""  # path; empty disables host-key checking (dev only)
     ssh_connect_timeout_s: float = 15.0
     command_timeout_s: float = 25.0
+
+    # --- mock mode -------------------------------------------------------
+    # Scripted machines the fake herdr runs on (RELAY_MODE=mock).
+    mock_servers: str = DEFAULT_MOCK_SERVERS
 
     # --- herdr -----------------------------------------------------------
     herdr_bin: str = "herdr"
@@ -147,12 +232,50 @@ class Settings(BaseSettings):
     def _normalize_mode(cls, value: str) -> str:
         return str(value or "mock").strip().lower()
 
+    @model_validator(mode="after")
+    def _validate_server_config(self) -> Settings:
+        # Both parsers raise ValueError, which pydantic turns into a startup
+        # failure — better than reaching ssh with a malformed host.
+        parse_ssh_hosts(self.ssh_hosts, self.ssh_port, self.ssh_user)
+        parse_mock_servers(self.mock_servers)
+        return self
+
     @property
     def db_path(self) -> Path:
         path = Path(self.sqlite_path)
         if not path.is_absolute():
             path = REPO_ROOT / path
         return path
+
+    @property
+    def servers(self) -> list[ServerSpec]:
+        """Every SSH server, newest config first, falling back to SSH_HOST."""
+        parsed = parse_ssh_hosts(self.ssh_hosts, self.ssh_port, self.ssh_user)
+        if parsed:
+            return parsed
+        host = (self.ssh_host or "").strip()
+        if not host:
+            return []
+        return [
+            ServerSpec(
+                label=host,
+                host=host,
+                port=int(self.ssh_port),
+                user=self.ssh_user or "",
+            )
+        ]
+
+    @property
+    def server_labels(self) -> list[str]:
+        return [spec.label for spec in self.servers]
+
+    @property
+    def multi_server(self) -> bool:
+        return len(self.servers) > 1
+
+    @property
+    def mock_server_labels(self) -> list[str]:
+        return parse_mock_servers(self.mock_servers)
 
     @property
     def subnets(self) -> list[str]:

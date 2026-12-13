@@ -9,7 +9,9 @@ a CLI update does not silently break the relay.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass, replace
@@ -20,6 +22,8 @@ from .config import (
     validate_key,
     validate_target,
 )
+
+log = logging.getLogger("herdr_relay.herdr")
 
 UI_STATUSES = ("working", "blocked", "done", "idle")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -39,6 +43,23 @@ class HerdrError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class AgentListing:
+    """One snapshot across all servers, and which servers answered.
+
+    ``servers_ok`` lets the cache prune only servers that really replied: a
+    machine that timed out keeps its last known rooms instead of losing them.
+    """
+
+    agents: list[HerdrAgent]
+    servers: list[str]
+    servers_ok: set[str]
+
+    @property
+    def multi_server(self) -> bool:
+        return len([label for label in self.servers if label]) > 1
+
+
+@dataclass(frozen=True)
 class HerdrAgent:
     id: str
     pane_id: str
@@ -50,6 +71,7 @@ class HerdrAgent:
     cwd: str | None = None
     workspace_id: str | None = None
     tab_id: str | None = None
+    server: str = ""
     focused: bool = False
     interactive_ready: bool = False
     updated_at: float = 0.0
@@ -60,6 +82,7 @@ class HerdrAgent:
 
     @property
     def target(self) -> str:
+        """What `herdr agent <cmd>` takes on the far side (name or pane id)."""
         return self.name or self.pane_id
 
     def to_dict(self) -> dict[str, Any]:
@@ -75,6 +98,7 @@ class HerdrAgent:
             "cwd": self.cwd,
             "workspace_id": self.workspace_id,
             "tab_id": self.tab_id,
+            "server": self.server,
             "focused": self.focused,
             "interactive_ready": self.interactive_ready,
             "updated_at": self.updated_at,
@@ -151,7 +175,9 @@ def parse_error(raw_stdout: str, raw_stderr: str) -> HerdrError | None:
     return None
 
 
-def parse_agent_list(raw: Any, now: float = 0.0) -> list[HerdrAgent]:
+def parse_agent_list(
+    raw: Any, now: float = 0.0, default_server: str = ""
+) -> list[HerdrAgent]:
     payload = _result_payload(raw)
     if isinstance(payload, dict):
         items = payload.get("agents", payload.get("items"))
@@ -181,6 +207,7 @@ def parse_agent_list(raw: Any, now: float = 0.0) -> list[HerdrAgent]:
             or item.get("terminal_title_stripped")
             or item.get("terminal_title")
         )
+        server = str(item.get("server") or default_server or "").strip()
         agents.append(
             HerdrAgent(
                 id=agent_id,
@@ -193,6 +220,7 @@ def parse_agent_list(raw: Any, now: float = 0.0) -> list[HerdrAgent]:
                 cwd=item.get("cwd") or item.get("foreground_cwd"),
                 workspace_id=item.get("workspace_id"),
                 tab_id=item.get("tab_id"),
+                server=server,
                 focused=bool(item.get("focused", False)),
                 interactive_ready=bool(item.get("interactive_ready", False)),
                 updated_at=now,
@@ -208,6 +236,7 @@ def sort_agents(agents: Iterable[HerdrAgent]) -> list[HerdrAgent]:
         agents,
         key=lambda a: (
             order.get(a.status, 9),
+            a.server or "",
             a.updated_at and -a.updated_at,
             a.workspace_id or "",
             a.tab_id or "",
@@ -232,10 +261,12 @@ def parse_read(raw: Any) -> str:
     return ""
 
 
-def parse_agent(raw: Any, now: float = 0.0) -> HerdrAgent | None:
+def parse_agent(raw: Any, now: float = 0.0, default_server: str = "") -> HerdrAgent | None:
     payload = _result_payload(raw)
     if isinstance(payload, dict) and isinstance(payload.get("agent"), dict):
-        parsed = parse_agent_list({"agents": [payload["agent"]]}, now=now)
+        parsed = parse_agent_list(
+            {"agents": [payload["agent"]]}, now=now, default_server=default_server
+        )
         return parsed[0] if parsed else None
     return None
 
@@ -295,20 +326,55 @@ def split_chunks(text: str, limit: int = 3500) -> list[str]:
 
 
 class HerdrClient:
-    """Semantic operations on top of a validated transport."""
+    """Semantic operations on top of a validated transport.
+
+    One relay watches every configured server.  A transport announces its
+    servers with ``server_labels()``; ``list_agents`` reads each of them and
+    every other operation names the server it belongs to, so a prompt for
+    ``gpu-node-02`` never lands on ``gpu-node-01``.
+    """
 
     def __init__(self, transport: Any, settings: Settings):
         self.transport = transport
         self.settings = settings
 
-    async def list_agents(self) -> list[HerdrAgent]:
-        result = await self.transport.run("list", [])
-        error = _error_from(result)
-        if error:
-            raise error
-        return parse_agent_list(result.stdout, now=time.time())
+    async def list_agents(self) -> AgentListing:
+        labels = [str(label) for label in self.transport.server_labels()]
+        agents: list[HerdrAgent] = []
+        ok: set[str] = set()
+        failure: Exception | None = None
+        now = time.time()
+        for label in labels:
+            try:
+                result = await self.transport.run("list", [], server=label)
+                error = _error_from(result)
+                if error:
+                    raise error
+                agents.extend(
+                    parse_agent_list(result.stdout, now=now, default_server=label)
+                )
+                ok.add(label)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # one unreachable server must not hide the rest
+                log.warning("herdr list failed on %s: %s", label or "server", exc)
+                failure = failure or exc
+        if not ok:
+            raise failure or HerdrError(
+                "list_failed", "herdr agent list failed on every server"
+            )
+        listing = AgentListing(agents=agents, servers=labels, servers_ok=ok)
+        if listing.multi_server:
+            # Two machines often run agents with the same name ("reviewer").
+            # The id is the relay's key — DB row, chat URL, WebSocket room — so
+            # it carries the server whenever more than one server is watched.
+            # A single-server relay keeps the bare name, as it always has.
+            agents = [replace(agent, id=f"{agent.server}:{agent.id}") for agent in agents]
+        return AgentListing(
+            agents=sort_agents(agents), servers=labels, servers_ok=ok
+        )
 
-    async def read(self, target: str) -> str:
+    async def read(self, target: str, server: str | None = None) -> str:
         target = validate_target(target)
         args: Sequence[str] = [
             target,
@@ -317,13 +383,15 @@ class HerdrClient:
             "--lines",
             str(int(self.settings.herdr_read_lines)),
         ]
-        result = await self.transport.run("read", list(args))
+        result = await self.transport.run("read", list(args), server=server)
         error = _error_from(result)
         if error:
             raise error
         return parse_read(result.stdout)
 
-    async def prompt(self, target: str, text: str) -> HerdrAgent | None:
+    async def prompt(
+        self, target: str, text: str, server: str | None = None
+    ) -> HerdrAgent | None:
         target = validate_target(target)
         if not isinstance(text, str) or not text.strip():
             raise ValueError("prompt text is empty")
@@ -333,16 +401,18 @@ class HerdrClient:
             raise ValueError(
                 f"prompt is longer than {self.settings.max_prompt_chars} characters"
             )
-        result = await self.transport.run("prompt", [target, text])
+        result = await self.transport.run("prompt", [target, text], server=server)
         error = _error_from(result)
         if error:
             raise error
-        return parse_agent(result.stdout, now=time.time())
+        return parse_agent(result.stdout, now=time.time(), default_server=server or "")
 
-    async def send_key(self, target: str, action: str) -> str:
+    async def send_key(
+        self, target: str, action: str, server: str | None = None
+    ) -> str:
         target = validate_target(target)
         key = validate_key(action)
-        result = await self.transport.run("send-keys", [target, key])
+        result = await self.transport.run("send-keys", [target, key], server=server)
         error = _error_from(result)
         if error:
             raise error

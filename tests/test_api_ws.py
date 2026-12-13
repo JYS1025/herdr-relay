@@ -25,7 +25,10 @@ def test_health_reports_mode_db_and_allowlist(client):
 def test_health_probe_uses_the_transport(client):
     response = client.get("/api/health?probe=true")
     assert response.status_code == 200
-    assert response.json()["probe"] == {"ok": True, "detail": "mock"}
+    probe = response.json()["probe"]
+    assert probe["ok"] is True
+    assert probe["detail"].startswith("mock")
+    assert "gpu-node-01" in probe["detail"]
 
 
 def test_agent_list_has_badges_for_all_states(client):
@@ -33,16 +36,21 @@ def test_agent_list_has_badges_for_all_states(client):
     assert response.status_code == 200
     agents = {agent["id"]: agent for agent in response.json()["agents"]}
     # agents started by hand have no name, so they are addressed by pane id
-    assert set(agents) == {"reviewer", "builder", "docs", "w2:p1"}
+    assert set(agents) == {"reviewer", "builder", "docs", "trainer", "eval", "w2:p1"}
     assert agents["reviewer"]["status"] == "working"
     assert agents["builder"]["status"] == "blocked"
     assert agents["docs"]["status"] == "done"
+    assert agents["eval"]["status"] == "blocked"
     assert agents["w2:p1"]["status"] == "idle"
     assert agents["w2:p1"]["display_name"] == "Scratch shell"
     assert agents["builder"]["display_name"] == "builder"
     # blocked first for the "needs you" list
     assert response.json()["agents"][0]["id"] == "builder"
     assert agents["reviewer"]["kind"] == "claude"
+    # one server configured: ids stay bare names and the server is still known
+    assert response.json()["servers"] == ["gpu-node-01"]
+    assert {agent["server"] for agent in agents.values()} == {"gpu-node-01"}
+    assert all(not agent_id.startswith("gpu-node-01:") for agent_id in agents)
 
 
 def test_history_starts_empty_and_returns_agent(client):
@@ -123,7 +131,7 @@ def test_websocket_agent_list_sends_a_snapshot(client):
         first = ws.receive_json()
         assert first["type"] == "agents"
         ids = {agent["id"] for agent in first["agents"]}
-        assert ids == {"reviewer", "builder", "docs", "w2:p1"}
+        assert ids == {"reviewer", "builder", "docs", "trainer", "eval", "w2:p1"}
 
 
 def test_websocket_room_sends_history_then_live_output(client):

@@ -41,6 +41,24 @@ from .ssh_client import TransportError, create_transport
 log = logging.getLogger("herdr_relay")
 
 
+async def _resolve_route(state: Any, agent_id: str) -> tuple[str | None, str]:
+    """(server, herdr target) for a relay agent id, refreshing once if unknown.
+
+    An unknown id is retried after one list refresh, so a page cached before a
+    server was added still finds its room.  When it stays unknown the bare id
+    goes on to target validation, which rejects anything that is not a herdr
+    name or pane id.
+    """
+    route = state.db.agent_route(agent_id)
+    if route is None:
+        try:
+            await state.poller.refresh_agents()
+        except Exception as exc:  # best effort; the command path reports the rest
+            log.warning("route refresh failed for %s: %s", agent_id, exc)
+        route = state.db.agent_route(agent_id)
+    return route if route else (None, agent_id)
+
+
 class PromptBody(BaseModel):
     text: str = Field(default="", max_length=20000)
 
@@ -132,7 +150,11 @@ def create_app(
                         status_code=503,
                         detail=f"herdr unreachable: {type(exc).__name__}: {exc}",
                     ) from exc
-        return {"agents": state.db.list_agents(), "mode": settings.relay_mode}
+        return {
+            "agents": state.db.list_agents(),
+            "servers": state.db.server_names(),
+            "mode": settings.relay_mode,
+        }
 
     @api.post("/refresh")
     async def refresh(request: Request):
@@ -166,8 +188,10 @@ def create_app(
                 status_code=400,
                 detail=f"prompt exceeds {settings.max_prompt_chars} characters",
             )
+        route = await _resolve_route(state, agent_id)
+        server, target = route
         try:
-            await state.client.prompt(agent_id, text)
+            await state.client.prompt(target, text, server=server)
         except CommandNotAllowed as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         message = state.db.add_message(agent_id, role="user", kind="prompt", content=text)
@@ -190,7 +214,9 @@ def create_app(
     async def send_keys(request: Request, agent_id: str, body: KeyBody):
         state = request.app.state
         key = validate_key(body.key)
-        await state.client.send_key(agent_id, key)
+        route = await _resolve_route(state, agent_id)
+        server, target = route
+        await state.client.send_key(target, key, server=server)
         action = next(
             (name for name, mapped in {"approve": "enter", "cancel": "esc", "stop": "ctrl+c"}.items() if mapped == key),
             key,
