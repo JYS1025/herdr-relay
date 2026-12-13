@@ -1,112 +1,81 @@
-/* herdr-relay — phone-first relay chat for herdr agents.
+/* ============================================================================
+   herdr-relay — rebuilt from scratch on Apple's Human Interface Guidelines.
 
-   Apple HIG pass:
-   - iOS system colors. Light: systemGroupedBackground #F2F2F7,
-     secondarySystemGroupedBackground #FFFFFF, systemBlue #007AFF,
-     systemOrange #FF9500 (accessible text #C93400), systemGreen #34C759
-     (accessible text #157A2E). Dark: OLED systemBackground #000000,
-     secondarySystemGroupedBackground #1C1C1E, tertiary #2C2C2E,
-     systemBlue #0A84FF, systemOrange #FF9F0A, systemGreen #30D158.
-   - Liquid Glass (blur 24px + saturate 180%, hairline specular top edge,
-     soft elevation) for navigation and floating controls only. Content
-     (agent rows, message bubbles) stays on standard system materials.
-   - SF type scale: Large Title 34/700, titles 17/600, subheadline 15,
-     footnote 13, caption 11–12. No text below 11px, no weights under 400.
-   - 44pt hit targets, one prominent filled button per view, status colors
-     always paired with a Korean label and a distinct glyph. */
+   Appearance follows the system (no in-app theme switch). iOS system colors:
+   light  — grouped canvas #F2F2F7, rows #FFFFFF, chat #FFFFFF, incoming
+            #E9E9EB, blue #007AFF, orange #FF9500, green #34C759.
+   dark   — OLED #000000, rows #1C1C1E, incoming #262629, blue #0A84FF,
+            orange #FF9F0A, green #30D158.
+   Type   — SF large title 34/700 −0.4px, title 17/600, subhead 15, footnote
+            13, caption 12, monospace output 14.5/1.45.
+   Glass  — navigation bars and floating controls only: blur + saturate with a
+            0.5px specular hairline. Message canvas stays plain.
+   ========================================================================== */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  /* -------------------------------------------------- iOS system colors */
-  --canvas: #000000; /* systemBackground (OLED) */
-  --surface: #1c1c1e; /* secondarySystemGroupedBackground */
-  --surface-2: #2c2c2e; /* tertiarySystemGroupedBackground */
-  --surface-press: #262629;
-  --label: #ffffff;
-  --label-2: rgba(235, 235, 245, 0.6); /* secondaryLabel */
-  --label-3: rgba(235, 235, 245, 0.36); /* tertiaryLabel */
-  --separator: rgba(84, 84, 88, 0.65);
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Noto Sans CJK KR",
+    "Helvetica Neue", Helvetica, Arial, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "SF Mono", SFMono-Regular, ui-monospace, Menlo, "Noto Sans Mono CJK KR",
+    "Liberation Mono", "Roboto Mono", Consolas, monospace;
 
-  --blue: #0a84ff;
-  --blue-text: #0a84ff;
-  --orange: #ff9f0a;
-  --orange-ink: #ff9f0a;
-  --orange-fill: #ff9f0a;
-  --on-orange: #000000;
-  --green: #30d158;
-  --green-ink: #30d158;
-  --red: #ff453a;
-
-  --chip-bg: rgba(118, 118, 128, 0.24); /* fill/tertiarySystemFill */
-  --chip-on: #636366;
-  --chip-on-ink: #ffffff;
-
-  /* -------------------------------------------------------- Liquid Glass */
-  --glass-bg: rgba(28, 28, 30, 0.62);
-  --glass-tint: rgba(118, 118, 128, 0.18);
-  --glass-line: rgba(255, 255, 255, 0.1);
-  --glass-spec: inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
-  --glass-hairline: rgba(255, 255, 255, 0.12);
-  --glass-elev: 0 12px 32px rgba(0, 0, 0, 0.58);
-  --glass-blur: blur(24px) saturate(180%);
-
-  /* ------------------------------------------------------------- content */
-  --bubble-agent: #1c1c1e;
-  --bubble-agent-line: rgba(84, 84, 88, 0.65);
-
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --tap: 44px;
-
-  --radius-group: 18px;
-  --radius-bubble: 20px;
-
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo",
-    "Pretendard", "Noto Sans CJK KR", system-ui, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Noto Sans Mono CJK KR",
-    "Roboto Mono", "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace;
-}
-
-html[data-theme="light"] {
-  color-scheme: light;
-
-  --canvas: #f2f2f7; /* systemGroupedBackground */
-  --surface: #ffffff; /* secondarySystemGroupedBackground */
-  --surface-2: #f2f2f7; /* tertiarySystemGroupedBackground */
-  --surface-press: #e9e9ee;
+  /* Light */
+  --list-canvas: #f2f2f7;
+  --row-bg: #ffffff;
+  --chat-canvas: #ffffff;
+  --bubble-in: #e9e9eb;
   --label: #000000;
   --label-2: rgba(60, 60, 67, 0.6);
-  --label-3: rgba(60, 60, 67, 0.36);
+  --label-3: rgba(60, 60, 67, 0.3);
   --separator: rgba(60, 60, 67, 0.18);
-
-  --blue: #007aff;
-  --blue-text: #0062cc;
+  --tint: #007aff;
+  --tint-ink: #0062cc;
   --orange: #ff9500;
   --orange-ink: #c93400;
-  --orange-fill: #ff9500;
-  --on-orange: #000000;
   --green: #34c759;
   --green-ink: #157a2e;
   --red: #ff3b30;
+  --seg-track: rgba(118, 118, 128, 0.12);
+  --seg-thumb: #ffffff;
+  --seg-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --glass-bg: rgba(250, 250, 252, 0.94);
+  --glass-fill: rgba(255, 255, 255, 0.78);
+  --glass-line: rgba(60, 60, 67, 0.1);
+  --glass-hairline: rgba(60, 60, 67, 0.16);
+  --glass-blur: blur(30px) saturate(180%);
+  --fill-strong: #e5e5ea;
+  --press: rgba(0, 0, 0, 0.055);
+}
 
-  --chip-bg: rgba(118, 118, 128, 0.12);
-  --chip-on: #ffffff;
-  --chip-on-ink: #000000;
-
-  --glass-bg: rgba(249, 249, 251, 0.7);
-  --glass-tint: rgba(255, 255, 255, 0.66);
-  --glass-line: rgba(255, 255, 255, 0.72);
-  --glass-spec: inset 0 0.5px 0 rgba(255, 255, 255, 0.65);
-  --glass-hairline: rgba(60, 60, 67, 0.14);
-  --glass-elev: 0 8px 24px rgba(20, 20, 30, 0.1);
-
-  --bubble-agent: #ffffff;
-  --bubble-agent-line: rgba(60, 60, 67, 0.12);
+@media (prefers-color-scheme: dark) {
+  :root {
+    --list-canvas: #000000;
+    --row-bg: #1c1c1e;
+    --chat-canvas: #000000;
+    --bubble-in: #262629;
+    --label: #ffffff;
+    --label-2: rgba(235, 235, 245, 0.6);
+    --label-3: rgba(235, 235, 245, 0.32);
+    --separator: rgba(84, 84, 88, 0.6);
+    --tint: #0a84ff;
+    --tint-ink: #0a84ff;
+    --orange: #ff9f0a;
+    --orange-ink: #ff9f0a;
+    --green: #30d158;
+    --green-ink: #30d158;
+    --red: #ff453a;
+    --seg-track: rgba(118, 118, 128, 0.24);
+    --seg-thumb: #636366;
+    --seg-thumb-shadow: none;
+    --glass-bg: rgba(16, 16, 18, 0.9);
+    --glass-fill: rgba(28, 28, 30, 0.74);
+    --glass-line: rgba(255, 255, 255, 0.11);
+    --glass-hairline: rgba(255, 255, 255, 0.12);
+    --fill-strong: #2c2c2e;
+    --press: rgba(255, 255, 255, 0.07);
+  }
 }
 
 * {
@@ -118,417 +87,221 @@ html,
 body {
   margin: 0;
   height: 100%;
-  background: var(--canvas);
+  background: var(--list-canvas);
   color: var(--label);
   font-family: var(--font-ui);
   font-size: 17px;
-  -webkit-font-smoothing: antialiased;
+  line-height: 1.35;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   overscroll-behavior: none;
 }
 
 body {
-  height: 100dvh;
-  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-.app {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
+button,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
 }
 
 .hidden {
   display: none !important;
 }
 
-svg {
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-
-/* ------------------------------------------------------------------ header */
-/* Liquid Glass navigation bar: translucent fill, specular edge, elevation. */
-.topbar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-height: 56px;
-  padding: calc(6px + env(safe-area-inset-top)) 10px 6px 12px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--glass-bg) 90%, #ffffff 10%),
-    var(--glass-bg)
-  );
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-spec), var(--glass-elev), inset 0 -0.5px 0 var(--glass-hairline);
-  z-index: 5;
-}
-
-.title-block {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0 var(--sp-1);
-  transition: opacity 0.18s ease;
-}
-
-.title-block h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-  white-space: nowrap;
+.app {
+  position: fixed;
+  inset: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.title-block p {
-  margin: 1px 0 0;
-  font-size: 13px;
-  line-height: 1.3;
-  color: var(--label-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The list's own Large Title carries the name until it scrolls away; then the
-   compact navigation title fades in, iOS Messages style. */
-.app.list-mode .title-block {
-  opacity: 0;
-}
-.app.list-mode.list-scrolled .title-block {
-  opacity: 1;
-}
-.app.list-mode .title-block p {
-  display: none;
-}
-
-.status-word {
-  font-weight: 600;
-}
-.status-word.status-blocked {
-  color: var(--orange-ink);
-}
-.status-word.status-working {
-  color: var(--blue-text);
-}
-.status-word.status-done {
-  color: var(--green-ink);
-}
-
-/* Circular Liquid Glass icon buttons, 44pt. */
-.icon-btn {
-  flex: 0 0 auto;
-  width: var(--tap);
-  height: var(--tap);
-  display: grid;
-  place-items: center;
-  border: 0.5px solid var(--glass-line);
-  border-radius: 50%;
-  background: var(--glass-tint);
-  box-shadow: var(--glass-spec);
-  color: var(--label);
-  cursor: pointer;
-  transition: background 0.15s ease, transform 0.12s ease;
-}
-.icon-btn:active {
-  background: color-mix(in srgb, var(--glass-tint) 70%, var(--label) 18%);
-  transform: scale(0.94);
-}
-
-.back-btn {
-  margin-left: calc(-1 * var(--sp-1));
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.icon-btn.is-busy svg {
-  animation: spin 0.9s linear infinite;
-}
-.quick.is-busy {
-  opacity: 0.6;
-}
-
-.theme-btn .i-sun {
-  display: none;
-}
-html[data-theme="dark"] .theme-btn .i-sun {
-  display: block;
-}
-html[data-theme="dark"] .theme-btn .i-moon {
-  display: none;
-}
-
-/* Connection state is a labeled glass pill — never a bare colored dot. */
-.conn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 0.5px solid var(--glass-line);
-  border-radius: 999px;
-  background: var(--glass-tint);
-  box-shadow: var(--glass-spec);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--label-2);
-  white-space: nowrap;
-}
-.conn-text {
-  line-height: 1;
-}
-.conn-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--label-3);
-  transition: background 0.2s ease;
-}
-.conn.online {
-  color: var(--green-ink);
-}
-.conn.online .conn-dot {
-  background: var(--green);
-}
-.conn.connecting {
-  color: var(--orange-ink);
-}
-.conn.connecting .conn-dot {
-  background: var(--orange);
-  animation: pulse 1.1s ease-in-out infinite;
-}
-.conn.offline {
-  color: var(--red);
-}
-.conn.offline .conn-dot {
-  background: var(--red);
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-/* ------------------------------------------------------------------- views */
 .view {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-.list-view {
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 0 0 calc(var(--sp-6) + env(safe-area-inset-bottom));
-}
-.chat-view {
-  position: relative;
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 
-/* -------------------------------------------------------------------- list */
-.list-hero {
-  padding: 6px var(--sp-5) 4px;
+/* ============================================================ agent list */
+
+.list-view {
+  background: var(--list-canvas);
+  transition: background-color 0.2s ease;
+}
+
+.list-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: calc(env(safe-area-inset-top) + 56px) 0 calc(env(safe-area-inset-bottom) + 32px);
+  scrollbar-width: none;
+}
+
+.list-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.list-head {
+  padding: 4px 16px 0;
 }
 
 .large-title {
   margin: 0;
-  font-size: 34px; /* iOS Large Title */
+  font-size: 34px;
   font-weight: 700;
-  line-height: 41px;
-  letter-spacing: -0.024em;
+  letter-spacing: -0.4px;
+  line-height: 1.14;
+  color: var(--label);
 }
 
-.hero-sub {
-  margin: 2px 0 0;
-  font-size: 15px;
-  line-height: 1.35;
-  color: var(--label-2);
-}
-
-/* Floating Liquid Glass segment control. */
-.filters {
-  position: sticky;
-  top: var(--sp-2);
-  z-index: 3;
-  display: flex;
-  gap: 2px;
-  margin: 6px var(--sp-3) var(--sp-3);
-  padding: 2px;
-  border: 0.5px solid var(--glass-line);
-  border-radius: 999px;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-spec), var(--glass-elev);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.filters::-webkit-scrollbar {
-  display: none;
-}
-
-.chip {
-  flex: 1 1 0;
-  min-width: fit-content;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: var(--tap);
-  padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--label-2);
-  font: inherit;
+.list-sub {
+  margin: 4px 0 0;
   font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
-}
-.chip:active {
-  transform: scale(0.96);
-}
-.chip.is-on {
-  background: var(--chip-on);
-  color: var(--chip-on-ink);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
-}
-.chip-count {
-  display: inline-grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--orange-fill);
-  color: var(--on-orange);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.agents {
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--sp-3);
+/* ------------------------------------------ native segmented control */
+
+.segmented-wrap {
+  padding: 18px 16px 4px;
+}
+
+.segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 33px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--seg-track);
+}
+
+.seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  border-radius: 7px;
+  background: var(--seg-thumb);
+  box-shadow: var(--seg-thumb-shadow);
+  transform: translateX(0);
+  transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: none;
+}
+
+.seg {
+  position: relative;
+  z-index: 1;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.08px;
+  color: var(--label-2);
+  border-radius: 7px;
+  transition: color 0.18s ease;
+}
+
+.seg.is-on {
+  font-weight: 600;
+  color: var(--label);
+}
+
+/* --------------------------------------- inset grouped agent rows */
+
+.groups {
+  padding-top: 18px;
 }
 
 .group + .group {
-  margin-top: var(--sp-5);
+  margin-top: 26px;
 }
 
 .group-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 0 var(--sp-2) var(--sp-2);
+  margin: 0 16px 7px;
   font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.005em;
+  font-weight: 400;
+  letter-spacing: -0.08px;
   color: var(--label-2);
-}
-.group-count {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--label-3);
-  font-variant-numeric: tabular-nums;
 }
 
 .group-body {
-  border: 0.5px solid var(--separator);
-  border-radius: var(--radius-group);
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  margin: 0 16px;
+  border-radius: 10px;
+  background: var(--row-bg);
   overflow: hidden;
 }
 
 .agent-row {
   position: relative;
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: var(--sp-3);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   width: 100%;
-  min-height: 72px;
-  padding: 12px var(--sp-3);
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
+  padding: 12px 30px 12px 16px;
   text-align: left;
-  cursor: pointer;
-  transition: background 0.15s ease;
+  color: var(--label);
+  background: var(--row-bg);
 }
-.agent-row + .agent-row::before {
+
+.agent-row:active {
+  background: var(--press);
+}
+
+.agent-row + .agent-row::after {
   content: "";
   position: absolute;
-  inset: 0 0 auto 64px;
+  top: 0;
+  left: 36px;
+  right: 0;
   height: 0.5px;
   background: var(--separator);
-}
-.agent-row:active {
-  background: var(--surface-press);
-}
-.agent-row.status-blocked {
-  background: color-mix(in srgb, var(--orange) 7%, transparent);
-}
-.agent-row.status-blocked:active {
-  background: color-mix(in srgb, var(--orange) 14%, transparent);
+  transform: scaleY(0.5);
+  transform-origin: top;
 }
 
-.avatar {
-  width: 40px;
-  height: 40px;
+.row-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
   border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  background: var(--chip-bg);
-  color: var(--label-2);
-  flex: 0 0 auto;
-}
-.status-working .avatar {
-  background: color-mix(in srgb, var(--blue) 16%, transparent);
-  color: var(--blue-text);
-}
-.status-blocked .avatar {
-  background: color-mix(in srgb, var(--orange) 18%, transparent);
-  color: var(--orange-ink);
-}
-.status-done .avatar {
-  background: color-mix(in srgb, var(--green) 18%, transparent);
-  color: var(--green-ink);
+  background: transparent;
 }
 
-.row-main {
+.row-dot.status-blocked {
+  background: var(--orange);
+}
+
+.row-dot.status-working {
+  background: var(--tint);
+}
+
+.row-body {
+  display: block;
+  flex: 1;
   min-width: 0;
 }
 
@@ -536,469 +309,652 @@ html[data-theme="dark"] .theme-btn .i-moon {
   display: flex;
   align-items: baseline;
   gap: 6px;
+  min-width: 0;
 }
 
-.agent-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: 17px; /* iOS Body/Headline */
+.row-name {
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.008em;
+  letter-spacing: -0.24px;
+  color: var(--label);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex: 0 1 auto;
 }
+
+.row-kind {
+  flex: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--label-2);
+}
+
 .row-time {
+  flex: none;
   margin-left: auto;
-  flex: 0 0 auto;
+  padding-left: 8px;
   font-size: 13px;
   font-weight: 400;
   color: var(--label-2);
   font-variant-numeric: tabular-nums;
 }
 
-.kind {
-  flex: 0 1 auto;
+.row-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
   min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
+}
+
+.row-status {
+  flex: none;
+  font-size: 15px;
   font-weight: 500;
-  color: var(--label-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  letter-spacing: -0.16px;
+}
+
+.row-status.status-blocked {
+  color: var(--orange-ink);
+}
+
+.row-status.status-working {
+  color: var(--tint-ink);
+}
+
+.row-status.status-done {
+  color: var(--green-ink);
 }
 
 .row-preview {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
+  flex: 1;
   min-width: 0;
-}
-
-/* Status is never color-only: glyph + Korean label, then the preview text. */
-.status-tag {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--label-2);
-  white-space: nowrap;
-}
-.status-tag svg {
-  width: 13px;
-  height: 13px;
-  stroke-width: 2;
-}
-.status-tag.status-blocked {
-  color: var(--orange-ink);
-}
-.status-tag.status-working {
-  color: var(--blue-text);
-}
-.status-tag.status-done {
-  color: var(--green-ink);
-}
-
-.agent-sub {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 15px; /* iOS Subheadline */
-  line-height: 1.35;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: -0.16px;
   color: var(--label-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.status-blocked .agent-sub {
-  color: var(--label);
-}
-.agent-row.status-blocked .agent-sub {
-  color: var(--label);
-}
-.agent-sub.is-empty {
-  color: var(--label-2);
+
+.row-chev {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  width: 8px;
+  height: 13px;
+  margin-top: -6.5px;
+  color: var(--label-3);
 }
 
-.chevron {
-  width: 16px;
-  height: 16px;
-  color: var(--label-3);
-  stroke-width: 2.2;
+.row-chev path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .empty {
+  margin: 64px 32px 0;
+  font-size: 15px;
+  line-height: 1.45;
   text-align: center;
   color: var(--label-2);
-  font-size: 15px;
-  line-height: 1.6;
-  margin: 20vh var(--sp-6) 0;
 }
+
 .empty span {
   font-size: 13px;
-  color: var(--label-2);
+  color: var(--label-3);
 }
 
-/* -------------------------------------------------------------------- chat */
-.messages {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-3) var(--sp-4);
-}
+/* --------------------------------- list navigation bar (Liquid Glass) */
 
-/* A short conversation sits on the composer, like a message thread, instead of
-   hanging from the header. The spacer collapses once the thread overflows. */
-.messages::before {
-  content: "";
-  margin-top: auto;
-}
-
-.msg {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-width: 86%;
-}
-.msg.agent {
-  align-self: flex-start;
-}
-.msg.user {
-  align-self: flex-end;
-  align-items: flex-end;
-}
-.msg.system {
-  align-self: center;
-  max-width: 100%;
-  margin: var(--sp-1) 0;
-}
-
-.bubble {
-  border-radius: var(--radius-bubble);
-  padding: 10px var(--sp-4);
-  font-size: 17px; /* iOS Body */
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-}
-
-/* Content layer: standard materials, no glass. */
-.msg.agent .bubble {
-  background: var(--bubble-agent);
-  border: 0.5px solid var(--bubble-agent-line);
-  border-bottom-left-radius: 6px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  font-variant-ligatures: none;
-  color: var(--label);
-  padding: 10px var(--sp-3);
-}
-
-.msg.user .bubble {
-  background: var(--blue);
-  color: #ffffff;
-  border-bottom-right-radius: 6px;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--blue) 28%, transparent);
-}
-
-.msg.system .bubble {
-  background: var(--chip-bg);
-  color: var(--label-2);
-  font-size: 12px;
-  line-height: 1.4;
-  padding: 6px var(--sp-3);
-  border-radius: 999px;
-  font-family: var(--font-ui);
-}
-.msg.system.approval .bubble {
-  background: color-mix(in srgb, var(--green) 16%, transparent);
-  color: var(--green-ink);
-  font-weight: 600;
-}
-
-.meta {
-  padding: 0 var(--sp-1);
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--label-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.day-sep {
-  align-self: center;
-  margin: var(--sp-3) 0 var(--sp-1);
-  padding: 3px var(--sp-2);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--label-2);
-}
-
-/* Floating Liquid Glass scroll-to-bottom control. */
-.new-badge {
+.nav {
   position: absolute;
-  left: 50%;
-  bottom: calc(var(--composer-h, 148px) + 18px);
-  transform: translateX(-50%);
-  display: inline-flex;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(env(safe-area-inset-top) + 48px);
+  padding: env(safe-area-inset-top) 4px 0 16px;
+  border-bottom: 0.5px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.nav.is-collapsed {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom-color: var(--glass-hairline);
+}
+
+.nav-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.24px;
+  color: var(--label);
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.nav.is-collapsed .nav-title {
+  opacity: 1;
+  transform: none;
+}
+
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--label-2);
+  border-radius: 50%;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.nav-icon:active {
+  background: var(--press);
+}
+
+.nav-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-icon.is-busy svg {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------- connection banner (rare) */
+
+.banner {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 50px);
+  left: 12px;
+  right: 12px;
+  z-index: 30;
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  width: var(--tap);
-  min-height: var(--tap);
-  padding: 0;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 14px;
   border: 0.5px solid var(--glass-line);
-  border-radius: 999px;
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  color: var(--label);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: var(--glass-spec), var(--glass-elev);
-  z-index: 4;
-  transition: transform 0.15s ease, color 0.15s ease, width 0.15s ease;
-}
-.new-badge svg {
-  width: 16px;
-  height: 16px;
-  stroke-width: 2.2;
-}
-.new-badge:active {
-  transform: translateX(-50%) scale(0.95);
-}
-.new-badge .badge-label {
-  display: none;
-}
-.new-badge.has-new {
-  width: auto;
-  padding: 0 var(--sp-3);
-  color: var(--blue-text);
-}
-.new-badge.has-new .badge-label {
-  display: inline;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label-2);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
 }
 
-/* ------------------------------------------------------- floating composer */
-.composer-wrap {
-  flex: 0 0 auto;
-  margin: var(--sp-1) 10px calc(10px + env(safe-area-inset-bottom));
-  padding: var(--sp-2);
-  border: 0.5px solid var(--glass-line);
-  border-radius: 26px;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-spec), var(--glass-elev);
+.app.chat-open .banner {
+  top: calc(env(safe-area-inset-top) + 56px);
 }
 
-.approve-hint {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-bottom: 6px;
-  padding: 8px var(--sp-3);
-  border: 0.5px solid color-mix(in srgb, var(--orange) 36%, transparent);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--orange) 14%, transparent);
-  min-height: 40px;
-}
-.hint-dot {
-  flex: 0 0 auto;
+.banner-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--orange);
-  animation: pulse 1.6s ease-in-out infinite;
 }
-.hint-label {
-  flex: 0 0 auto;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.005em;
-  color: var(--orange-ink);
+
+/* ================================================================= chat */
+
+.chat-view {
+  background: var(--chat-canvas);
 }
-.hint-cmd {
-  flex: 1 1 auto;
+
+.chat-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(env(safe-area-inset-top) + 56px);
+  padding: env(safe-area-inset-top) 6px 0;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 0.5px solid var(--glass-hairline);
+}
+
+.glass-circle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--label);
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.05);
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.glass-circle:active {
+  transform: scale(0.94);
+  opacity: 0.85;
+}
+
+.glass-circle svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.glass-circle.back {
+  color: var(--tint);
+}
+
+.glass-circle.refresh {
+  color: var(--label-2);
+}
+
+.glass-circle.refresh svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.1;
+}
+
+.glass-circle.is-busy svg {
+  animation: spin 0.9s linear infinite;
+}
+
+.chat-heading {
+  flex: 1;
   min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.35;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 4px;
+}
+
+.chat-name {
+  max-width: 100%;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.24px;
+  line-height: 1.2;
   color: var(--label);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.quickbar {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 6px;
+.chat-sub {
+  max-width: 100%;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Secondary Liquid Glass pills; the armed approve is the one filled control. */
-.quick {
-  flex: 1 1 0;
-  display: inline-flex;
+.chat-sub .st-blocked {
+  color: var(--orange-ink);
+  font-weight: 500;
+}
+
+.chat-sub .st-working {
+  color: var(--tint-ink);
+  font-weight: 500;
+}
+
+.chat-sub .st-done {
+  color: var(--green-ink);
+  font-weight: 500;
+}
+
+/* ---------------------------------------------- iMessage conversation */
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: calc(env(safe-area-inset-top) + 68px) 16px calc(var(--dock-h, 98px) + 12px);
+  scrollbar-width: none;
+}
+
+.messages::-webkit-scrollbar {
+  display: none;
+}
+
+.caption {
+  align-self: center;
+  margin: 14px 0 4px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.06px;
+  color: var(--label-2);
+  text-align: center;
+}
+
+.messages > .caption:first-child {
+  margin-top: 2px;
+}
+
+.sys {
+  align-self: center;
+  max-width: 82%;
+  margin: 10px 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--label-2);
+  text-align: center;
+}
+
+.msg {
+  display: flex;
+  width: 100%;
+}
+
+.msg + .msg {
+  margin-top: 2px;
+}
+
+.msg.sep {
+  margin-top: 8px;
+}
+
+.msg.user {
+  justify-content: flex-end;
+}
+
+.msg.agent {
+  justify-content: flex-start;
+}
+
+.bubble {
+  max-width: 78%;
+  padding: 8px 14px;
+  border-radius: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.msg.user .bubble {
+  background: var(--tint);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: -0.24px;
+  border-bottom-right-radius: 4px;
+}
+
+.msg.agent .bubble {
+  background: var(--bubble-in);
+  color: var(--label);
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.1px;
+  border-bottom-left-radius: 4px;
+}
+
+/* floating "jump to latest" — only while scrolled up */
+
+.new-badge {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--dock-h, 98px) + 12px);
+  z-index: 16;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  border-radius: 50%;
+  color: var(--label);
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+.new-badge svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.new-badge.has-new {
+  color: var(--tint);
+}
+
+/* -------------------------------------------- compact bottom dock */
+
+.dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 12px calc(env(safe-area-inset-bottom) + 8px);
+}
+
+/* Content dissolves into the canvas behind the floating composer instead of
+   peeking through the gaps between glass pills. */
+.dock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: -34px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 0%, var(--chat-canvas) 30%);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  height: 44px;
+}
+
+.act {
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: var(--tap);
+  height: 44px;
   padding: 0 6px;
-  border: 0.5px solid var(--glass-line);
   border-radius: 22px;
-  background: var(--glass-tint);
-  box-shadow: var(--glass-spec);
-  color: var(--label);
-  font: inherit;
   font-size: 15px;
   font-weight: 600;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease,
-    transform 0.1s ease, opacity 0.14s ease;
-}
-.quick span {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--label-3);
-}
-.quick:active {
-  transform: scale(0.97);
-  background: color-mix(in srgb, var(--glass-tint) 70%, var(--label) 16%);
-}
-.quick:disabled {
-  opacity: 0.5;
-  transform: none;
+  letter-spacing: -0.16px;
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--label);
+  box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.05);
+  transition: transform 0.12s ease, opacity 0.12s ease;
 }
 
-.quick.approve.armed {
-  background: var(--orange-fill);
+.act:active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+
+.act.subtle {
+  color: var(--label);
+  font-weight: 500;
+}
+
+.act.approve {
+  background: var(--tint);
   border-color: transparent;
-  color: var(--on-orange);
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--orange-fill) 34%, transparent);
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 122, 255, 0.24);
 }
-.quick.approve.armed span {
-  color: color-mix(in srgb, var(--on-orange) 66%, transparent);
+
+.act-glyph {
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.85;
 }
-.quick.approve.armed:active {
-  background: color-mix(in srgb, var(--orange-fill) 88%, #000000);
+
+.act.approve .act-glyph {
+  opacity: 1;
 }
 
 .composer {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 0 2px 0 var(--sp-4);
-  border: 0.5px solid var(--separator);
+  min-height: 44px;
+  padding: 5px 5px 5px 16px;
   border-radius: 22px;
-  background: var(--surface);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-.composer:focus-within {
-  border-color: color-mix(in srgb, var(--blue) 45%, var(--separator));
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
 }
 
-#promptInput {
-  flex: 1 1 auto;
-  min-height: var(--tap);
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
   max-height: 120px;
-  padding: 11px 0;
+  margin: 6px 0;
+  padding: 0;
   border: 0;
   outline: 0;
   resize: none;
   background: transparent;
   color: var(--label);
-  font: inherit;
-  font-size: 17px; /* iOS Body; also keeps iOS from zooming on focus */
-  line-height: 1.35;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.24px;
+  scrollbar-width: none;
 }
-#promptInput:focus-visible {
-  outline: 0;
+
+.composer textarea::-webkit-scrollbar {
+  display: none;
 }
-#promptInput::placeholder {
+
+.composer textarea::placeholder {
   color: var(--label-3);
 }
 
-/* Tinted (not filled) send control, so 승인 stays the only prominent button. */
 .send {
-  flex: 0 0 auto;
-  width: var(--tap);
-  height: var(--tap);
+  flex: none;
   display: grid;
   place-items: center;
-  border: 0;
+  width: 32px;
+  height: 32px;
+  margin: 1px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--blue) 14%, transparent);
-  color: var(--blue);
-  cursor: pointer;
-  transition: transform 0.1s ease, background 0.14s ease, color 0.14s ease,
-    opacity 0.14s ease;
+  background: var(--tint);
+  color: #ffffff;
+  transition: background-color 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
 }
-.send svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2.1;
+
+.send:active:not(:disabled) {
+  transform: scale(0.92);
 }
-.send:active {
-  transform: scale(0.94);
-  background: color-mix(in srgb, var(--blue) 26%, transparent);
-}
+
 .send:disabled {
-  background: transparent;
+  background: var(--fill-strong);
   color: var(--label-3);
 }
 
-/* ------------------------------------------------------------------- toast */
+.send svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------------------------------------------------------- toast */
+
 .toast {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: calc(var(--sp-6) + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  max-width: calc(100% - 32px);
-  padding: 10px var(--sp-4);
-  border: 0.5px solid var(--glass-line);
-  border-radius: 16px;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  color: var(--label);
+  bottom: calc(var(--dock-h, 98px) + 16px);
+  z-index: 40;
+  max-width: 86%;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: rgba(28, 28, 30, 0.9);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: #ffffff;
   font-size: 13px;
-  line-height: 1.45;
-  box-shadow: var(--glass-spec), var(--glass-elev);
-  z-index: 20;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  transform: translateX(-50%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
 }
 
-/* Opaque fallback where backdrop blur is unavailable. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar,
-  .filters,
-  .composer-wrap,
-  .new-badge,
-  .toast {
-    background: var(--surface);
-  }
-}
-
-/* --------------------------------------------------------------- a11y bits */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
   }
 }
