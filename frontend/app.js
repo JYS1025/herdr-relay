@@ -7,20 +7,36 @@ const STATUS_LABEL = {
   idle: "대기",
 };
 
+/* Terminal key labels the backend stores in English; the phone speaks Korean. */
+const SYSTEM_KO = {
+  "Approve (Enter)": "승인 (Enter) 전송됨",
+  "Cancel (Esc)": "취소 (Esc) 전송됨",
+  "Stop (Ctrl+C)": "중지 (Ctrl+C) 전송됨",
+};
+
+const CONN_LABEL = { online: "온라인", connecting: "연결 중", offline: "끊김", idle: "대기" };
+
 const els = {
   back: document.getElementById("backBtn"),
   title: document.getElementById("title"),
   subtitle: document.getElementById("subtitle"),
   conn: document.getElementById("conn"),
+  connText: document.getElementById("connText"),
+  theme: document.getElementById("themeBtn"),
   refresh: document.getElementById("refreshBtn"),
+  filters: document.getElementById("filters"),
+  chipBlocked: document.getElementById("chipBlocked"),
   listView: document.getElementById("listView"),
   chatView: document.getElementById("chatView"),
   agentList: document.getElementById("agentList"),
   empty: document.getElementById("empty"),
   messages: document.getElementById("messages"),
   newBadge: document.getElementById("newBadge"),
+  approveHint: document.getElementById("approveHint"),
+  approveCmd: document.getElementById("approveCmd"),
   quickBar: document.getElementById("quickBar"),
   composer: document.getElementById("composer"),
+  composerWrap: document.querySelector(".composer-wrap"),
   input: document.getElementById("promptInput"),
   send: document.getElementById("sendBtn"),
   toast: document.getElementById("toast"),
@@ -49,7 +65,11 @@ const state = {
   pingTimer: null,
   sending: false,
   autoScroll: true,
+  unread: false,
   toastTimer: null,
+  filter: "all",
+  lastBubble: null,
+  lastDay: null,
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -85,7 +105,10 @@ async function api(path, options = {}) {
 
 function setConn(status) {
   els.conn.className = "conn " + status;
-  els.conn.title = status === "online" ? "연결됨" : status === "connecting" ? "연결 중" : "끊김";
+  const label = CONN_LABEL[status] || status;
+  els.connText.textContent = status === "online" ? "" : label;
+  els.conn.setAttribute("aria-label", "연결 상태: " + label);
+  els.conn.title = label;
 }
 
 function toast(text, ms = 3200) {
@@ -101,54 +124,219 @@ function fmtTime(ts) {
   return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
+function fmtDay(ts) {
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const midnight = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(d)) / 86400000);
+  if (days === 0) return "오늘";
+  if (days === 1) return "어제";
+  const weekday = ["일", "월", "화", "수", "목", "금", "토"][d.getDay()];
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${weekday})`;
+}
+
+/* Conversation-list timestamp: minute-granular inside the hour, date beyond it. */
+function relTime(ts) {
+  if (!ts) return "";
+  const now = Date.now();
+  const then = ts * 1000;
+  const diff = Math.max(0, now - then);
+  if (diff < 60000) return "방금";
+  if (diff < 3600000) return Math.floor(diff / 60000) + "분";
+  const d = new Date(then);
+  const n = new Date(now);
+  if (d.toDateString() === n.toDateString()) return fmtTime(ts);
+  const midnight = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((midnight(n) - midnight(d)) / 86400000);
+  if (days === 1) return "어제";
+  if (days < 7) return days + "일 전";
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
 function initial(name) {
   return (name || "?").trim().charAt(0).toUpperCase();
 }
 
+function displayContent(msg) {
+  if (msg.role === "system") return SYSTEM_KO[msg.content] || msg.content;
+  return msg.content;
+}
+
+function lastLine(text) {
+  if (!text) return "";
+  const lines = String(text).split("\n").map((line) => line.trim()).filter(Boolean);
+  const line = lines.length ? lines[lines.length - 1] : "";
+  return line.length > 72 ? line.slice(0, 71) + "…" : line;
+}
+
+/* ------------------------------------------------------------------ theme */
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme === "light" ? "#F2F2F7" : "#0B0D10");
+  if (els.theme) {
+    els.theme.setAttribute("aria-label", theme === "light" ? "다크 테마로 전환" : "라이트 테마로 전환");
+  }
+}
+
+els.theme.addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+  try {
+    localStorage.setItem("relayTheme", next);
+  } catch (_) {
+    /* private mode: the choice just does not persist */
+  }
+  applyTheme(next);
+});
+
 /* ------------------------------------------------------------------- list */
+const FILTERS = {
+  all: () => true,
+  blocked: (agent) => agent.status === "blocked",
+  working: (agent) => agent.status === "working",
+};
+
+function previewOf(agent) {
+  const raw = String(agent.preview_text || "").replace(/\s+$/, "");
+  if (!raw.trim()) {
+    return { text: agent.title || agent.cwd || agent.pane_id, time: agent.updated_at, empty: true };
+  }
+  const role = agent.preview_role;
+  if (role === "user") {
+    // your own prompt: it is a message, so show how it starts
+    return { text: "나: " + raw.split("\n")[0], time: agent.preview_at, empty: false };
+  }
+  if (role === "system") {
+    return { text: SYSTEM_KO[raw] || raw, time: agent.preview_at, empty: false };
+  }
+  // terminal output: the last line is what the agent currently sits on
+  return { text: lastLine(raw) || raw.split("\n")[0], time: agent.preview_at, empty: false };
+}
+
 function renderAgents() {
-  els.agentList.textContent = "";
   const agents = state.agents || [];
-  els.empty.classList.toggle("hidden", agents.length > 0);
-  for (const agent of agents) {
-    const status = agent.status || "idle";
-    const li = document.createElement("li");
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `agent-row status-${status}`;
-    btn.dataset.id = agent.id;
-    btn.addEventListener("click", () => openRoom(agent.id));
+  const blocked = agents.filter((agent) => agent.status === "blocked");
+  const visible = agents.filter(FILTERS[state.filter] || FILTERS.all);
 
-    const avatar = document.createElement("span");
-    avatar.className = "avatar";
-    avatar.textContent = initial(agent.display_name || agent.name || agent.pane_id);
+  els.agentList.textContent = "";
+  els.chipBlocked.textContent = String(blocked.length);
+  els.chipBlocked.classList.toggle("hidden", blocked.length === 0);
 
-    const main = document.createElement("span");
-    main.className = "agent-main";
-    const name = document.createElement("span");
-    name.className = "agent-name";
-    name.textContent = agent.display_name || agent.name || agent.pane_id;
-    if (agent.kind) {
-      const kind = document.createElement("span");
-      kind.className = "kind";
-      kind.textContent = agent.kind;
-      name.appendChild(kind);
-    }
-    const sub = document.createElement("span");
-    sub.className = "agent-sub";
-    const label = agent.display_name || agent.name || agent.pane_id;
-    sub.textContent = agent.title && agent.title !== label ? agent.title : agent.cwd || agent.pane_id;
-    main.append(name, sub);
+  if (!visible.length) {
+    showEmpty(
+      agents.length
+        ? state.filter === "blocked"
+          ? "확인을 기다리는 에이전트가 없습니다."
+          : "작업 중인 에이전트가 없습니다."
+        : "표시할 에이전트가 없습니다.",
+      agents.length ? "필터를 바꿔보세요." : "연구실 서버의 herdr 상태를 확인하세요."
+    );
+    if (!state.roomId) updateListHeader();
+    return;
+  }
+  els.empty.classList.add("hidden");
 
-    const badge = document.createElement("span");
-    badge.className = "badge " + status;
-    badge.textContent = STATUS_LABEL[status] || status;
-
-    btn.append(avatar, main, badge);
-    li.appendChild(btn);
-    els.agentList.appendChild(li);
+  if (state.filter === "blocked") {
+    els.agentList.appendChild(buildGroup("확인 필요", blocked));
+  } else if (state.filter === "working") {
+    els.agentList.appendChild(buildGroup("작업 중", visible));
+  } else if (blocked.length) {
+    els.agentList.appendChild(buildGroup("확인 필요", blocked));
+    els.agentList.appendChild(
+      buildGroup("다른 에이전트", visible.filter((agent) => agent.status !== "blocked"))
+    );
+  } else {
+    els.agentList.appendChild(buildGroup("전체 에이전트", visible));
   }
   if (!state.roomId) updateListHeader();
+}
+
+function buildGroup(label, agents) {
+  const group = document.createElement("section");
+  group.className = "group";
+
+  const head = document.createElement("h2");
+  head.className = "group-head";
+  head.textContent = label;
+  const count = document.createElement("span");
+  count.className = "group-count";
+  count.textContent = String(agents.length);
+  head.appendChild(count);
+
+  const body = document.createElement("div");
+  body.className = "group-body";
+  for (const agent of agents) body.appendChild(buildRow(agent));
+
+  group.append(head, body);
+  return group;
+}
+
+function buildRow(agent) {
+  const status = agent.status || "idle";
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = `agent-row status-${status}`;
+  row.dataset.id = agent.id;
+  row.addEventListener("click", () => openRoom(agent.id));
+
+  const label = agent.display_name || agent.name || agent.pane_id;
+
+  const avatar = document.createElement("span");
+  avatar.className = "avatar";
+  avatar.textContent = initial(label);
+
+  const main = document.createElement("span");
+  main.className = "row-main";
+
+  const top = document.createElement("span");
+  top.className = "row-top";
+  const name = document.createElement("span");
+  name.className = "agent-name";
+  name.textContent = label;
+  top.appendChild(name);
+  if (agent.kind) {
+    const kind = document.createElement("span");
+    kind.className = "kind";
+    kind.textContent = agent.kind;
+    top.appendChild(kind);
+  }
+  const preview = previewOf(agent);
+  const time = document.createElement("span");
+  time.className = "row-time";
+  time.textContent = relTime(preview.time);
+  top.appendChild(time);
+
+  const line = document.createElement("span");
+  line.className = "row-preview";
+  const dot = document.createElement("i");
+  dot.className = "dot dot-" + status;
+  dot.setAttribute("aria-hidden", "true");
+  const sub = document.createElement("span");
+  sub.className = "agent-sub" + (preview.empty ? " is-empty" : "");
+  sub.textContent = preview.text;
+  line.append(dot, sub);
+
+  main.append(top, line);
+
+  const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  chevron.setAttribute("class", "chevron");
+  chevron.setAttribute("viewBox", "0 0 24 24");
+  chevron.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M9.5 5 16.5 12l-7 7");
+  chevron.appendChild(path);
+
+  row.append(avatar, main, chevron);
+  return row;
+}
+
+function showEmpty(main, sub) {
+  els.empty.textContent = "";
+  els.empty.appendChild(document.createTextNode(main));
+  const span = document.createElement("span");
+  span.textContent = sub;
+  els.empty.append(document.createElement("br"), span);
+  els.empty.classList.remove("hidden");
 }
 
 function updateListHeader() {
@@ -164,17 +352,18 @@ function updateListHeader() {
 }
 
 async function loadAgents(showSpinner = false) {
+  if (showSpinner) els.refresh.classList.add("is-busy");
   try {
     const data = await api("/api/agents?refresh=" + (showSpinner ? "true" : "false"));
     state.agents = data.agents || [];
     renderAgents();
   } catch (err) {
     if (!state.agents.length) {
-      els.empty.classList.remove("hidden");
-      els.empty.innerHTML = "에이전트 목록을 불러오지 못했습니다.<br><span></span>";
-      els.empty.querySelector("span").textContent = err.message;
+      showEmpty("에이전트 목록을 불러오지 못했습니다.", err.message);
     }
     toast("목록 오류: " + err.message);
+  } finally {
+    els.refresh.classList.remove("is-busy");
   }
 }
 
@@ -270,15 +459,23 @@ function connectRoom(agentId) {
   ws.onerror = () => ws.close();
 }
 
+function resetConversation() {
+  state.messages = [];
+  state.seenIds = new Set();
+  state.lastBubble = null;
+  state.lastDay = null;
+  state.unread = false;
+  els.messages.textContent = "";
+}
+
 function handleRoomFrame(data) {
   if (data.type === "history") {
     if (data.agent) state.current = data.agent;
-    state.messages = [];
-    state.seenIds = new Set();
-    els.messages.textContent = "";
+    resetConversation();
     for (const msg of data.messages || []) appendMessage(msg, false);
     scrollToBottom(true);
     updateChatHeader();
+    updateScrollBtn();
     return;
   }
   if (data.type === "message") {
@@ -296,44 +493,97 @@ function handleRoomFrame(data) {
     return;
   }
   if (data.type === "error") {
-    toast(data.error && (data.error.message || data.error.code) || "채팅 오류");
+    toast((data.error && (data.error.message || data.error.code)) || "채팅 오류");
   }
 }
 
 /* ---------------------------------------------------------------- messages */
+function mergeOutput(previous, next) {
+  return (previous + "\n" + next)
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+/, "");
+}
+
+function markDay(ts) {
+  if (!ts) return false;
+  const key = new Date(ts * 1000).toDateString();
+  if (state.lastDay === key) return false;
+  state.lastDay = key;
+  const sep = document.createElement("div");
+  sep.className = "day-sep";
+  sep.textContent = fmtDay(ts);
+  els.messages.appendChild(sep);
+  return true;
+}
+
 function appendMessage(msg, live) {
   if (state.seenIds.has(msg.id)) return;
   state.seenIds.add(msg.id);
   state.messages.push(msg);
 
-  const wrap = document.createElement("div");
-  wrap.className = "msg " + msg.role + (msg.kind === "approval" ? " approval" : "");
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  bubble.textContent = msg.content;
-  wrap.appendChild(bubble);
-  if (msg.role !== "system") {
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.textContent = fmtTime(msg.created_at);
-    wrap.appendChild(meta);
+  const nearBottom = isNearBottom();
+  if (markDay(msg.created_at)) state.lastBubble = null;
+
+  // Consecutive terminal deltas are one block of output, not eight bubbles.
+  if (msg.role === "agent" && state.lastBubble && state.lastBubble.role === "agent") {
+    const prev = state.lastBubble;
+    prev.bubble.textContent = mergeOutput(prev.bubble.textContent, msg.content);
+    if (prev.meta) prev.meta.textContent = fmtTime(msg.created_at);
+  } else {
+    const wrap = document.createElement("div");
+    wrap.className = "msg " + msg.role + (msg.kind === "approval" ? " approval" : "");
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = displayContent(msg);
+    wrap.appendChild(bubble);
+
+    let meta = null;
+    if (msg.role !== "system") {
+      meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = fmtTime(msg.created_at);
+      wrap.appendChild(meta);
+    }
+    els.messages.appendChild(wrap);
+    state.lastBubble = { role: msg.role, bubble, meta };
   }
-  const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
-  els.messages.appendChild(wrap);
-  if (live && (nearBottom || msg.role === "user")) {
+
+  if (!live) return;
+  if (msg.role === "user" || nearBottom) {
     scrollToBottom(true);
-    els.newBadge.classList.add("hidden");
-  } else if (live && msg.role === "agent") {
-    els.newBadge.classList.remove("hidden");
+  } else {
+    state.unread = true;
+    updateScrollBtn();
   }
+}
+
+function isNearBottom() {
+  const el = els.messages;
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+}
+
+function updateScrollBtn() {
+  const near = isNearBottom();
+  state.autoScroll = near;
+  if (near) state.unread = false;
+  els.newBadge.classList.toggle("hidden", near);
+  els.newBadge.classList.toggle("has-new", !near && state.unread);
+  els.newBadge.setAttribute("aria-label", state.unread ? "새 메시지로 이동" : "맨 아래로 이동");
 }
 
 function scrollToBottom(force) {
   if (!force && !state.autoScroll) return;
   requestAnimationFrame(() => {
     els.messages.scrollTop = els.messages.scrollHeight;
-    els.newBadge.classList.add("hidden");
+    state.unread = false;
+    updateScrollBtn();
   });
+}
+
+function syncComposerHeight() {
+  if (!els.composerWrap) return;
+  document.documentElement.style.setProperty("--composer-h", els.composerWrap.offsetHeight + "px");
 }
 
 /* ------------------------------------------------------------------- room */
@@ -341,22 +591,17 @@ async function openRoom(agentId) {
   const agent = state.agents.find((a) => a.id === agentId) || { id: agentId, display_name: agentId };
   state.current = agent;
   state.roomId = agentId;
-  state.messages = [];
-  state.seenIds = new Set();
-  els.messages.textContent = "";
+  resetConversation();
   els.listView.classList.add("hidden");
   els.chatView.classList.remove("hidden");
   els.back.classList.remove("hidden");
-  els.empty.classList.add("hidden");
   updateChatHeader();
   setConn("connecting");
 
   try {
     const data = await api(`/api/agents/${encodeURIComponent(agentId)}/messages?limit=200`);
     if (data.agent) state.current = data.agent;
-    els.messages.textContent = "";
-    state.messages = [];
-    state.seenIds = new Set();
+    resetConversation();
     for (const msg of data.messages || []) appendMessage(msg, false);
     scrollToBottom(true);
     updateChatHeader();
@@ -370,7 +615,7 @@ async function openRoom(agentId) {
 function closeRoom() {
   state.roomId = null;
   state.current = null;
-  state.messages = [];
+  resetConversation();
   if (state.roomWs) {
     state.roomWs.onclose = null;
     state.roomWs.close();
@@ -381,7 +626,7 @@ function closeRoom() {
   els.back.classList.add("hidden");
   els.title.textContent = "에이전트";
   els.subtitle.textContent = "연구실 서버 · herdr";
-  els.quickBar.querySelector(".approve").classList.remove("armed");
+  setApproveState(false);
   els.input.value = "";
   resizeInput();
   setConn(state.listWs ? "online" : "offline");
@@ -389,17 +634,30 @@ function closeRoom() {
   connectList();
 }
 
+function setApproveState(blocked) {
+  const approve = els.quickBar.querySelector(".approve");
+  approve.classList.toggle("armed", blocked);
+  els.approveHint.classList.toggle("hidden", !blocked);
+  if (blocked) {
+    const lastAgent = [...state.messages].reverse().find((msg) => msg.role === "agent");
+    els.approveCmd.textContent = lastLine(lastAgent && lastAgent.content) || "터미널 확인 요청에 응답하세요";
+  }
+  syncComposerHeight();
+}
+
 function updateChatHeader() {
   const agent = state.current;
   if (!agent) return;
   els.title.textContent = agent.display_name || agent.name || agent.pane_id;
-  const label = STATUS_LABEL[agent.status] || agent.status;
-  const pieces = [label];
-  if (agent.kind) pieces.push(agent.kind);
-  if (agent.title) pieces.push(agent.title);
-  els.subtitle.textContent = pieces.join(" · ");
-  const approve = els.quickBar.querySelector(".approve");
-  approve.classList.toggle("armed", agent.status === "blocked");
+  const label = STATUS_LABEL[agent.status] || agent.status || "대기";
+  els.subtitle.textContent = "";
+  const word = document.createElement("span");
+  word.className = "status-word status-" + (agent.status || "idle");
+  word.textContent = label;
+  els.subtitle.appendChild(word);
+  if (agent.kind) els.subtitle.append(" · " + agent.kind);
+  if (agent.title) els.subtitle.append(" · " + agent.title);
+  setApproveState(agent.status === "blocked");
 }
 
 /* ----------------------------------------------------------------- actions */
@@ -420,10 +678,11 @@ async function sendPrompt() {
     }
     els.input.value = "";
     resizeInput();
+    syncComposerHeight();
   } catch (err) {
     if (err.status === 409 || err.code === "agent_blocked") {
       toast("답을 기다리는 중입니다. 승인 또는 취소를 먼저 눌러주세요.");
-      els.quickBar.querySelector(".approve").classList.add("armed");
+      setApproveState(true);
     } else {
       toast("전송 실패: " + err.message);
     }
@@ -437,6 +696,8 @@ async function sendKey(key) {
   if (!state.roomId) return;
   const buttons = els.quickBar.querySelectorAll("button");
   buttons.forEach((b) => (b.disabled = true));
+  const pressed = els.quickBar.querySelector(`button[data-key="${key}"]`);
+  if (pressed) pressed.classList.add("is-busy");
   try {
     const data = await api(`/api/agents/${encodeURIComponent(state.roomId)}/keys`, {
       method: "POST",
@@ -451,13 +712,15 @@ async function sendKey(key) {
     toast("키 전송 실패: " + err.message);
   } finally {
     buttons.forEach((b) => (b.disabled = false));
+    if (pressed) pressed.classList.remove("is-busy");
   }
 }
 
 function resizeInput() {
   const el = els.input;
   el.style.height = "auto";
-  el.style.height = Math.min(el.scrollHeight, 132) + "px";
+  el.style.height = Math.min(el.scrollHeight, 120) + "px";
+  syncComposerHeight();
 }
 
 /* ------------------------------------------------------------------ events */
@@ -479,6 +742,18 @@ els.quickBar.addEventListener("click", (event) => {
   if (btn) sendKey(btn.dataset.key);
 });
 
+els.filters.addEventListener("click", (event) => {
+  const chip = event.target.closest(".chip[data-filter]");
+  if (!chip) return;
+  state.filter = chip.dataset.filter;
+  for (const el of els.filters.querySelectorAll(".chip")) {
+    const on = el === chip;
+    el.classList.toggle("is-on", on);
+    el.setAttribute("aria-selected", on ? "true" : "false");
+  }
+  renderAgents();
+});
+
 els.back.addEventListener("click", closeRoom);
 els.refresh.addEventListener("click", async () => {
   if (state.roomId) {
@@ -490,10 +765,12 @@ els.refresh.addEventListener("click", async () => {
 });
 
 els.messages.addEventListener("scroll", () => {
-  state.autoScroll = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
-  if (state.autoScroll) els.newBadge.classList.add("hidden");
+  if (isNearBottom()) state.unread = false;
+  updateScrollBtn();
 });
 els.newBadge.addEventListener("click", () => scrollToBottom(true));
+
+window.addEventListener("resize", syncComposerHeight);
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
@@ -509,6 +786,8 @@ window.addEventListener("online", () => {
 
 /* ---------------------------------------------------------------- startup */
 (async function start() {
+  applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+  syncComposerHeight();
   if ("serviceWorker" in navigator) {
     try {
       await navigator.serviceWorker.register("/sw.js");

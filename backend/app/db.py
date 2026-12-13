@@ -83,8 +83,8 @@ def _row_to_message(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def _row_to_agent(row: sqlite3.Row) -> dict[str, Any]:
-    return {
+def _row_to_agent(row: sqlite3.Row, preview: bool = False) -> dict[str, Any]:
+    agent = {
         "id": row["id"],
         "name": row["name"],
         "display_name": row["display_name"],
@@ -100,6 +100,12 @@ def _row_to_agent(row: sqlite3.Row) -> dict[str, Any]:
         "interactive_ready": bool(row["interactive_ready"]),
         "updated_at": row["updated_at"],
     }
+    if preview:
+        keys = row.keys()
+        agent["preview_text"] = row["preview_text"] if "preview_text" in keys else None
+        agent["preview_role"] = row["preview_role"] if "preview_role" in keys else None
+        agent["preview_at"] = row["preview_at"] if "preview_at" in keys else None
+    return agent
 
 
 class Database:
@@ -213,13 +219,22 @@ class Database:
         return changed, removed
 
     def list_agents(self) -> list[dict[str, Any]]:
+        """Agents ordered worst-status-first, each with its latest message preview.
+
+        The preview is what a conversation list shows under the name: the last
+        line of terminal output, the last prompt, or an approval event.
+        """
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM agents ORDER BY CASE status "
+                "SELECT a.*, m.content AS preview_text, m.role AS preview_role, "
+                "m.created_at AS preview_at FROM agents a "
+                "LEFT JOIN messages m ON m.id = ("
+                "SELECT id FROM messages WHERE agent_id = a.id ORDER BY id DESC LIMIT 1) "
+                "ORDER BY CASE a.status "
                 "WHEN 'blocked' THEN 0 WHEN 'working' THEN 1 WHEN 'done' THEN 2 ELSE 3 END, "
-                "updated_at DESC, display_name"
+                "a.updated_at DESC, a.display_name"
             ).fetchall()
-        return [_row_to_agent(row) for row in rows]
+        return [_row_to_agent(row, preview=True) for row in rows]
 
     def get_agent(self, agent_id: str) -> dict[str, Any] | None:
         with self._lock:

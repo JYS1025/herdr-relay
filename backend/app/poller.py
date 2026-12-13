@@ -225,6 +225,11 @@ class Poller:
                     "messages": messages,
                 },
             )
+            # Keep the conversation-list snippet moving while the user is in a room.
+            if self.hub.has_list_subscribers():
+                await self.hub.broadcast_list(
+                    {"type": "agents", "agents": self.db.list_agents()}
+                )
         return messages
 
     def stats(self) -> dict[str, Any]:

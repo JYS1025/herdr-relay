@@ -15,13 +15,17 @@ iPhone PWA ──HTTPS/WSS──▶ Raspberry Pi 5 ──SSH(단일 세션)─�
 | --- | --- | --- |
 | ![목록](docs/ui-list.png) | ![승인 대기](docs/ui-chat-blocked.png) | ![승인 후](docs/ui-chat-approved.png) |
 
-모두 `RELAY_MODE=mock`으로 찍은 실제 화면입니다(라이트/다크 테마 자동).
+| 프롬프트 전송 | 다크 모드 대화 | 다크 모드 목록 |
+| --- | --- | --- |
+| ![프롬프트](docs/ui-chat-prompt.png) | ![다크 대화](docs/ui-chat-dark.png) | ![다크 목록](docs/ui-list-dark.png) |
+
+모두 `RELAY_MODE=mock`으로 찍은 실제 화면입니다(390×844). 시스템 테마를 따르고, 헤더의 해/달 버튼으로 직접 바꿀 수 있습니다(`localStorage`에 저장).
 
 ## 무엇을 하는가
 
-- **에이전트 목록**: `herdr agent list`를 읽어 상태 뱃지(`working` · `blocked` · `done` · `idle`)로 보여줍니다. `blocked`가 맨 위에 옵니다.
-- **채팅방**: 에이전트별로 `herdr agent read`의 터미널 출력을 대화처럼 보여주고, 입력창에서 `herdr agent prompt`를 보냅니다.
-- **빠른 키**: `승인(Enter)` · `취소(Esc)` · `중지(Ctrl+C)`를 `herdr agent send-keys`로 보냅니다. 에이전트가 `blocked`이면 승인 버튼이 주황색으로 점등됩니다.
+- **에이전트 목록**: 메신저 대화 목록처럼 마지막 출력 한 줄과 상대 시간을 보여줍니다. `blocked`는 "확인 필요" 섹션으로 올라오고, 상단 칩(`전체` · `확인 필요` · `작업 중`)으로 걸러 봅니다.
+- **채팅방**: 에이전트별로 `herdr agent read`의 터미널 출력을 대화처럼 보여주고, 입력창에서 `herdr agent prompt`를 보냅니다. 연속된 출력 델타는 한 말풍선으로 합칩니다.
+- **빠른 키**: `승인(Enter)` · `취소(Esc)` · `중지(Ctrl+C)`를 `herdr agent send-keys`로 보냅니다. 에이전트가 `blocked`이면 마지막 확인 요청 줄을 입력창 위에 띄우고 승인 버튼을 주황색으로 점등합니다.
 - **즉시 히스토리**: 모든 대화는 Pi의 SQLite(WAL)에 델타로 저장됩니다. 폰은 서버가 아니라 Pi에서 기록을 읽으므로 KVPN/SSH가 끊겨도 채팅이 바로 열립니다.
 - **온디맨드 폴링**: 폰이 WebSocket으로 보고 있는 방이 있을 때만 `read`를 폴링하고, 클라이언트가 없으면 SSH 명령을 전혀 보내지 않습니다.
 
