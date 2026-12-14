@@ -3,7 +3,7 @@
  * deployed update is picked up on the next load, with the cache as the offline
  * fallback. The push handlers are what make a blocked or finished agent reach
  * the lock screen while the app is closed. */
-const CACHE = "herdr-relay-v9";
+const CACHE = "herdr-relay-v10";
 const SHELL = [
   "/frontend/",
   "/frontend/styles.css",
