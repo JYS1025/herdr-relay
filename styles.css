@@ -98,6 +98,8 @@
 
 html,
 body {
+  position: fixed;
+  inset: 0;
   margin: 0;
   width: 100%;
   height: 100%;
@@ -143,10 +145,11 @@ textarea:focus-visible {
 
 .app {
   position: fixed;
-  top: var(--vv-top, 0px);
+  top: 0;
   left: 0;
   right: 0;
-  height: var(--vv-height, 100dvh);
+  height: var(--vv-height, 100%);
+  transform: translate3d(0, var(--vv-top, 0px), 0);
   overflow: hidden;
 }
 
