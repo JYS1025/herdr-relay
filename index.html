@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F2F2F7" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="HERDR" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>HERDR</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- ------------------------------------------------ agent list -->
+    <main id="listView" class="view list-view">
+      <div id="ptr" class="ptr" aria-hidden="true">
+        <svg class="ptr-ring" viewBox="0 0 28 28" aria-hidden="true">
+          <circle cx="14" cy="14" r="10" />
+        </svg>
+      </div>
+
+      <div id="listScroll" class="list-scroll">
+        <header class="list-head">
+          <h1 class="large-title">에이전트</h1>
+          <p id="listSub" class="list-sub">연구실 서버 · herdr</p>
+        </header>
+
+        <div class="segmented-wrap">
+          <div id="segmented" class="segmented" role="tablist" aria-label="에이전트 필터">
+            <span id="segThumb" class="seg-thumb" aria-hidden="true"></span>
+            <button class="seg is-on" type="button" role="tab" data-filter="all" aria-selected="true">전체</button>
+            <button class="seg" type="button" role="tab" data-filter="blocked" aria-selected="false">확인 필요</button>
+            <button class="seg" type="button" role="tab" data-filter="working" aria-selected="false">작업 중</button>
+          </div>
+        </div>
+
+        <div id="agentList" class="groups" aria-live="polite"></div>
+        <p id="empty" class="empty hidden"></p>
+      </div>
+
+      <nav id="listNav" class="nav" aria-label="에이전트">
+        <span class="nav-title" aria-hidden="true">에이전트</span>
+        <div class="nav-actions">
+          <button id="bellBtn" class="nav-icon bell" type="button" aria-label="알림 켜기" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3.4a5.5 5.5 0 0 0-5.5 5.5v3.3l-1.55 2.7a.85.85 0 0 0 .74 1.28h12.62a.85.85 0 0 0 .74-1.28L17.5 12.2V8.9A5.5 5.5 0 0 0 12 3.4Z" />
+              <path d="M9.7 18.8a2.4 2.4 0 0 0 4.6 0" />
+            </svg>
+          </button>
+          <button id="refreshBtn" class="nav-icon" type="button" aria-label="새로고침">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19.4 11.9a7.4 7.4 0 1 1-2.17-5.24" />
+              <path d="M19.7 4.4v5.1h-5.1" />
+            </svg>
+          </button>
+        </div>
+      </nav>
+    </main>
+
+    <!-- ------------------------------------------------------ chat -->
+    <main id="chatView" class="view chat-view hidden">
+      <header class="chat-nav">
+        <button id="backBtn" class="glass-circle back" type="button" aria-label="목록으로">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 4.8 8 12l7.2 7.2" /></svg>
+        </button>
+        <div class="chat-heading">
+          <h1 id="chatName" class="chat-name">에이전트</h1>
+          <p id="chatSub" class="chat-sub"></p>
+        </div>
+        <button id="chatRefresh" class="glass-circle refresh" type="button" aria-label="새로고침">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19.4 11.9a7.4 7.4 0 1 1-2.17-5.24" />
+            <path d="M19.7 4.4v5.1h-5.1" />
+          </svg>
+        </button>
+      </header>
+
+      <div id="messages" class="messages" role="log" aria-live="polite" aria-label="대화"></div>
+
+      <button id="newBadge" class="new-badge hidden" type="button" aria-label="맨 아래로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 9.8 5.5 5.4 5.5-5.4" /></svg>
+      </button>
+
+      <div id="dock" class="dock">
+        <div id="actionStrip" class="actions hidden" role="group" aria-label="터미널 응답">
+          <button class="act approve" type="button" data-key="approve"><span class="act-glyph" aria-hidden="true">✓</span>승인</button>
+          <button class="act subtle" type="button" data-key="cancel"><span class="act-glyph" aria-hidden="true">✕</span>취소</button>
+          <button class="act subtle" type="button" data-key="stop"><span class="act-glyph" aria-hidden="true">■</span>중지</button>
+        </div>
+
+        <form id="composer" class="composer" autocomplete="off">
+          <textarea id="promptInput" rows="1" placeholder="메시지" enterkeyhint="send"
+                    autocapitalize="sentences" aria-label="메시지"></textarea>
+          <button id="micBtn" class="mic" type="button" aria-label="음성 입력" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="2.8" width="6" height="11.2" rx="3" />
+              <path d="M18.6 10.6a6.6 6.6 0 0 1-13.2 0" />
+              <path d="M12 17.2v3" />
+              <path d="M9.4 20.2h5.2" />
+            </svg>
+          </button>
+          <button id="sendBtn" class="send" type="submit" aria-label="보내기" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.4M5.7 11.7 12 5.4l6.3 6.3" /></svg>
+          </button>
+        </form>
+      </div>
+
+      <div id="toast" class="toast hidden" role="status"></div>
+    </main>
+
+    <div id="connBanner" class="banner hidden" role="status">
+      <span class="banner-dot" aria-hidden="true"></span>
+      <span id="connText">연결 중</span>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

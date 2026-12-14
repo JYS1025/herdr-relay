@@ -1,0 +1,1495 @@
+/* ============================================================================
+   herdr-relay — rebuilt from scratch on Apple's Human Interface Guidelines.
+
+   Appearance follows the system (no in-app theme switch). iOS system colors:
+   light  — grouped canvas #F2F2F7, rows #FFFFFF, chat #FFFFFF, incoming
+            #E9E9EB, blue #007AFF, orange #FF9500, green #34C759.
+   dark   — OLED #000000, rows #1C1C1E, incoming #262629, blue #0A84FF,
+            orange #FF9F0A, green #30D158.
+   Type   — SF large title 34/700 −0.4px, title 17/600, subhead 15, footnote
+            13, caption 12, monospace output 14.5/1.45.
+   Glass  — navigation bars and floating controls only: blur + saturate with a
+            0.5px specular hairline. Message canvas stays plain.
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Noto Sans CJK KR",
+    "Helvetica Neue", Helvetica, Arial, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "SF Mono", SFMono-Regular, ui-monospace, Menlo, "Noto Sans Mono CJK KR",
+    "Liberation Mono", "Roboto Mono", Consolas, monospace;
+
+  /* Light */
+  --list-canvas: #f2f2f7;
+  --row-bg: #ffffff;
+  --chat-canvas: #ffffff;
+  --bubble-in: #e9e9eb;
+  --label: #000000;
+  --label-2: rgba(60, 60, 67, 0.6);
+  --label-3: rgba(60, 60, 67, 0.3);
+  --separator: rgba(60, 60, 67, 0.18);
+  --tint: #007aff;
+  --tint-ink: #0062cc;
+  --orange: #ff9500;
+  --orange-ink: #c93400;
+  --green: #34c759;
+  --green-ink: #157a2e;
+  --red: #ff3b30;
+  --seg-track: rgba(118, 118, 128, 0.12);
+  --seg-thumb: #ffffff;
+  --seg-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --glass-bg: rgba(250, 250, 252, 0.94);
+  --glass-fill: rgba(255, 255, 255, 0.78);
+  --glass-line: rgba(60, 60, 67, 0.1);
+  --glass-hairline: rgba(60, 60, 67, 0.16);
+  --glass-blur: blur(30px) saturate(180%);
+  --fill-strong: #e5e5ea;
+  --press: rgba(0, 0, 0, 0.055);
+  /* Cards inside agent bubbles: code blocks and tables. */
+  --card-bg: #ffffff;
+  --card-head: rgba(118, 118, 128, 0.09);
+  --hairline: rgba(60, 60, 67, 0.16);
+  --code-inline: rgba(118, 118, 128, 0.16);
+
+  /* Height the iOS keyboard covers inside the layout viewport; written by
+     app.js from visualViewport so the dock can sit right above it. */
+  --kb-inset: 0px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --list-canvas: #000000;
+    --row-bg: #1c1c1e;
+    --chat-canvas: #000000;
+    --bubble-in: #262629;
+    --label: #ffffff;
+    --label-2: rgba(235, 235, 245, 0.6);
+    --label-3: rgba(235, 235, 245, 0.32);
+    --separator: rgba(84, 84, 88, 0.6);
+    --tint: #0a84ff;
+    --tint-ink: #0a84ff;
+    --orange: #ff9f0a;
+    --orange-ink: #ff9f0a;
+    --green: #30d158;
+    --green-ink: #30d158;
+    --red: #ff453a;
+    --seg-track: rgba(118, 118, 128, 0.24);
+    --seg-thumb: #636366;
+    --seg-thumb-shadow: none;
+    --glass-bg: rgba(16, 16, 18, 0.9);
+    --glass-fill: rgba(28, 28, 30, 0.74);
+    --glass-line: rgba(255, 255, 255, 0.11);
+    --glass-hairline: rgba(255, 255, 255, 0.12);
+    --fill-strong: #2c2c2e;
+    --press: rgba(255, 255, 255, 0.07);
+    --card-bg: #141416;
+    --card-head: rgba(118, 118, 128, 0.26);
+    --hairline: rgba(255, 255, 255, 0.14);
+    --code-inline: rgba(235, 235, 245, 0.16);
+  }
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--list-canvas);
+  color: var(--label);
+  font-family: var(--font-ui);
+  font-size: 17px;
+  line-height: 1.35;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.app {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vv-height, 100dvh);
+  overflow: hidden;
+}
+
+.view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* ============================================================ agent list */
+
+.list-view {
+  background: var(--list-canvas);
+  transition: background-color 0.2s ease;
+}
+
+.list-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: calc(env(safe-area-inset-top) + 56px) 0 calc(env(safe-area-inset-bottom) + 32px);
+  scrollbar-width: none;
+}
+
+.list-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------------------------------------- pull to refresh (iOS spinner) */
+
+.ptr {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 52px);
+  left: 0;
+  right: 0;
+  z-index: 19;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ptr-ring {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--label-3);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 44 63;
+  stroke-dashoffset: 0;
+  transform: rotate(0deg);
+  transition: stroke 0.15s ease;
+}
+
+.ptr.is-ready .ptr-ring {
+  stroke: var(--tint);
+}
+
+.ptr.is-refreshing .ptr-ring {
+  stroke: var(--tint);
+  stroke-dasharray: 18 63;
+  animation: ptr-spin 0.72s linear infinite;
+}
+
+@keyframes ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.list-head {
+  padding: 4px 16px 0;
+}
+
+.large-title {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  line-height: 1.14;
+  color: var(--label);
+}
+
+.list-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------------------ native segmented control */
+
+.segmented-wrap {
+  padding: 18px 16px 4px;
+}
+
+.segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 33px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--seg-track);
+}
+
+.seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  border-radius: 7px;
+  background: var(--seg-thumb);
+  box-shadow: var(--seg-thumb-shadow);
+  transform: translateX(0);
+  transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: none;
+}
+
+.seg {
+  position: relative;
+  z-index: 1;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.08px;
+  color: var(--label-2);
+  border-radius: 7px;
+  transition: color 0.18s ease;
+}
+
+.seg.is-on {
+  font-weight: 600;
+  color: var(--label);
+}
+
+/* --------------------------------------- inset grouped agent rows */
+
+.groups {
+  padding-top: 18px;
+}
+
+.group + .group {
+  margin-top: 26px;
+}
+
+.group-head {
+  margin: 0 16px 7px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: -0.08px;
+  color: var(--label-2);
+}
+
+.group-body {
+  margin: 0 16px;
+  border-radius: 10px;
+  background: var(--row-bg);
+  overflow: hidden;
+}
+
+.agent-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 30px 12px 16px;
+  text-align: left;
+  color: var(--label);
+  background: var(--row-bg);
+}
+
+.agent-row:active {
+  background: var(--press);
+}
+
+.agent-row + .agent-row::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 36px;
+  right: 0;
+  height: 0.5px;
+  background: var(--separator);
+  transform: scaleY(0.5);
+  transform-origin: top;
+}
+
+.row-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.row-dot.status-blocked {
+  background: var(--orange);
+}
+
+.row-dot.status-working {
+  background: var(--tint);
+}
+
+.row-body {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row-name {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.24px;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+}
+
+.row-kind {
+  flex: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--label-2);
+}
+
+/* The machine a room lives on — only where the row sits outside its own
+   server section (the "확인 필요" list at the top). */
+.row-server {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 96px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.04px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-server::before {
+  content: "· ";
+}
+
+.row-time {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.row-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+  min-width: 0;
+}
+
+.row-status {
+  flex: none;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.16px;
+}
+
+.row-status.status-blocked {
+  color: var(--orange-ink);
+}
+
+.row-status.status-working {
+  color: var(--tint-ink);
+}
+
+.row-status.status-done {
+  color: var(--green-ink);
+}
+
+.row-preview {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: -0.16px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-chev {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  width: 8px;
+  height: 13px;
+  margin-top: -6.5px;
+  color: var(--label-3);
+}
+
+.row-chev path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.empty {
+  margin: 64px 32px 0;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--label-2);
+}
+
+.empty span {
+  font-size: 13px;
+  color: var(--label-3);
+}
+
+/* --------------------------------- list navigation bar (Liquid Glass) */
+
+.nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(env(safe-area-inset-top) + 48px);
+  padding: env(safe-area-inset-top) 4px 0 16px;
+  border-bottom: 0.5px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.nav.is-collapsed {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom-color: var(--glass-hairline);
+}
+
+.nav-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.24px;
+  color: var(--label);
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.nav.is-collapsed .nav-title {
+  opacity: 1;
+  transform: none;
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+}
+
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--label-2);
+  border-radius: 50%;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.nav-icon:active {
+  background: var(--press);
+}
+
+.nav-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-icon.is-busy svg {
+  animation: spin 0.9s linear infinite;
+}
+
+/* Bell: outline and grey while notifications are off, tinted with a light
+   fill while this device is subscribed. */
+.nav-icon.bell.is-on {
+  color: var(--tint);
+}
+
+.nav-icon.bell.is-on svg path:first-of-type {
+  fill: currentColor;
+  fill-opacity: 0.14;
+}
+
+.nav-icon.bell.is-denied {
+  color: var(--label-3);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------- connection banner (rare) */
+
+.banner {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 50px);
+  left: 12px;
+  right: 12px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label-2);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+.app.chat-open .banner {
+  top: calc(env(safe-area-inset-top) + 56px);
+}
+
+.banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+
+/* ================================================================= chat */
+
+.chat-view {
+  background: var(--chat-canvas);
+}
+
+.chat-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(env(safe-area-inset-top) + 56px);
+  padding: env(safe-area-inset-top) 6px 0;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 0.5px solid var(--glass-hairline);
+}
+
+.glass-circle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--label);
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.05);
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.glass-circle:active {
+  transform: scale(0.94);
+  opacity: 0.85;
+}
+
+.glass-circle svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.glass-circle.back {
+  color: var(--tint);
+}
+
+.glass-circle.refresh {
+  color: var(--label-2);
+}
+
+.glass-circle.refresh svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.1;
+}
+
+.glass-circle.is-busy svg {
+  animation: spin 0.9s linear infinite;
+}
+
+.chat-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 4px;
+}
+
+.chat-name {
+  max-width: 100%;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.24px;
+  line-height: 1.2;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-sub {
+  max-width: 100%;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-sub .st-blocked {
+  color: var(--orange-ink);
+  font-weight: 500;
+}
+
+.chat-sub .st-working {
+  color: var(--tint-ink);
+  font-weight: 500;
+}
+
+.chat-sub .st-done {
+  color: var(--green-ink);
+  font-weight: 500;
+}
+
+/* ---------------------------------------------- iMessage conversation */
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: calc(env(safe-area-inset-top) + 68px) 16px calc(var(--dock-h, 98px) + var(--kb-inset, 0px) + 12px);
+  scrollbar-width: none;
+}
+
+.messages::-webkit-scrollbar {
+  display: none;
+}
+
+.caption {
+  align-self: center;
+  margin: 14px 0 4px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.06px;
+  color: var(--label-2);
+  text-align: center;
+}
+
+.messages > .caption:first-child {
+  margin-top: 2px;
+}
+
+.sys {
+  align-self: center;
+  max-width: 82%;
+  margin: 10px 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--label-2);
+  text-align: center;
+}
+
+.msg {
+  display: flex;
+  width: 100%;
+}
+
+.msg + .msg {
+  margin-top: 2px;
+}
+
+.msg.sep {
+  margin-top: 8px;
+}
+
+.msg.user {
+  justify-content: flex-end;
+}
+
+.msg.agent {
+  justify-content: flex-start;
+}
+
+.bubble {
+  max-width: 78%;
+  padding: 8px 14px;
+  border-radius: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.msg.user .bubble {
+  background: var(--tint);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: -0.24px;
+  border-bottom-right-radius: 4px;
+}
+
+.msg.agent .bubble {
+  background: var(--bubble-in);
+  color: var(--label);
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.1px;
+  white-space: normal;
+  border-bottom-left-radius: 4px;
+}
+
+/* A table or a code card needs the room; iMessage lets attachments breathe
+   wider than the text bubbles around them. */
+.msg.agent.wide .bubble {
+  max-width: 92%;
+  padding: 8px 10px;
+}
+
+/* --------------------------------- markdown / code / tables in a bubble */
+
+.md {
+  display: block;
+}
+
+.md-p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-h {
+  margin: 0;
+  /* Headings are document text, not terminal text: the UI face renders Hangul
+     cleanly at these weights, where the monospace fallback clips it. */
+  font-family: var(--font-ui);
+  font-weight: 600;
+  letter-spacing: -0.22px;
+  color: var(--label);
+}
+
+.md-h1 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.md-h2 {
+  font-size: 16px;
+}
+
+.md-h3 {
+  font-size: 15px;
+  color: var(--label);
+}
+
+.md-list {
+  margin: 0;
+  padding-left: 19px;
+}
+
+.md-list li {
+  margin: 2px 0;
+  padding-left: 1px;
+  overflow-wrap: anywhere;
+}
+
+.md-list li::marker {
+  color: var(--label-2);
+}
+
+.md-quote {
+  margin: 0;
+  padding: 1px 0 1px 10px;
+  border-left: 3px solid var(--separator);
+  color: var(--label-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--code-inline);
+  color: var(--label);
+}
+
+/* --- fenced block: language label, one-tap copy, horizontal scroll ------ */
+
+.code {
+  border-radius: 10px;
+  border: 0.5px solid var(--hairline);
+  background: var(--card-bg);
+  overflow: hidden;
+}
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 2px 5px 2px 10px;
+  background: var(--card-head);
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.code-lang {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.code-copy {
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.06px;
+  color: var(--tint);
+  padding: 3px 9px;
+  border-radius: 9px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.code-copy:active {
+  background: var(--press);
+}
+
+.code-pre {
+  margin: 0;
+  padding: 9px 10px 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.05px;
+  color: var(--label);
+  background: transparent;
+  scrollbar-width: none;
+}
+
+.code-pre::-webkit-scrollbar {
+  display: none;
+}
+
+/* Scrolled-away code fades at the edge instead of cutting a glyph in half. */
+.code.is-scroll .code-pre {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+
+.code-pre code {
+  font: inherit;
+  white-space: pre;
+  color: inherit;
+}
+
+/* --- markdown table: hairline grid, subtle header, horizontal scroll ---- */
+
+.tbl-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 9px;
+  border: 0.5px solid var(--hairline);
+  background: var(--card-bg);
+  scrollbar-width: none;
+}
+
+.tbl-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.md-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.35;
+  letter-spacing: -0.05px;
+  white-space: nowrap;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 0.5px solid var(--hairline);
+  border-right: 0.5px solid var(--hairline);
+}
+
+.md-table th:last-child,
+.md-table td:last-child {
+  border-right: 0;
+}
+
+.md-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-table thead th {
+  background: var(--card-head);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--label);
+}
+
+.md-table tbody td {
+  color: var(--label);
+}
+
+/* Block rhythm last: it must beat the `margin: 0` each block declares. */
+.md > * + * {
+  margin-top: 9px;
+}
+
+/* floating "jump to latest" — only while scrolled up */
+
+.new-badge {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--dock-h, 98px) + 12px);
+  z-index: 16;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  border-radius: 50%;
+  color: var(--label);
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+.new-badge svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.new-badge.has-new {
+  color: var(--tint);
+}
+
+/* -------------------------------------------- compact bottom dock */
+
+.dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* Rides above the iOS keyboard: --kb-inset is the part of the layout
+     viewport the keyboard covers. */
+  bottom: var(--kb-inset, 0px);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 12px calc(var(--kb-inset-bottom, env(safe-area-inset-bottom)) + 8px);
+}
+
+/* Content dissolves into the canvas behind the floating composer instead of
+   peeking through the gaps between glass pills. */
+.dock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: -34px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 0%, var(--chat-canvas) 30%);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  height: 44px;
+}
+
+.act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 44px;
+  padding: 0 6px;
+  border-radius: 22px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.16px;
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--label);
+  box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.05);
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.act:active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+
+.act.subtle {
+  color: var(--label);
+  font-weight: 500;
+}
+
+.act.approve {
+  background: var(--tint);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 122, 255, 0.24);
+}
+
+.act-glyph {
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.act.approve .act-glyph {
+  opacity: 1;
+}
+
+.composer {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 4px 0 14px;
+  border-radius: 22px;
+  border: 0.5px solid var(--glass-line);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  max-height: 120px;
+  /* 22px line + 11px breathing room above and below keeps the first line
+     optically centred in the 44px dock next to the 44px tap targets. */
+  margin: 11px 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--label);
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.24px;
+  scrollbar-width: none;
+}
+
+.composer textarea::-webkit-scrollbar {
+  display: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--label-3);
+}
+
+/* Dictation control: a 32px disc drawn inside a 44×44 tap target, so the
+   finger target is a full HIG point size while the visual weight stays
+   level with the 32px send button. */
+.mic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--label-2);
+  transition: color 0.18s ease, transform 0.12s ease;
+}
+
+.mic::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--seg-track);
+  transition: background-color 0.18s ease;
+}
+
+.mic svg {
+  position: relative;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mic:active {
+  transform: scale(0.94);
+}
+
+.mic.is-listening {
+  color: #ffffff;
+}
+
+.mic.is-listening::before {
+  background: var(--red);
+}
+
+/* Fading ring, kept inside the 44px box so it never reaches the textarea or
+   the send button beside it. It starts just outside the disc, so the halo is
+   visible from the first frame instead of hiding under the red disc. */
+.mic.is-listening::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1.5px solid var(--red);
+  opacity: 0;
+  pointer-events: none;
+  animation: mic-pulse 1.5s ease-out infinite;
+}
+
+@keyframes mic-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  70% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+}
+
+.send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0 1px 6px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: #ffffff;
+  transition: background-color 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+
+.send:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.send:disabled {
+  background: var(--fill-strong);
+  color: var(--label-3);
+}
+
+.send svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------------------------------------------------------- toast */
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--dock-h, 98px) + var(--kb-inset, 0px) + 16px);
+  z-index: 40;
+  max-width: 86%;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: rgba(28, 28, 30, 0.9);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  transform: translateX(-50%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+}
+
+/* ============================================== native feel & gestures */
+
+/* Chrome (and iOS) draw a long-press callout and start a text selection on any
+   word it finds. The conversation is the only place where selecting text is
+   useful, so the chrome opts out and the bubbles opt back in. */
+.nav,
+.chat-nav,
+.list-head,
+.segmented,
+.group-head,
+.dock,
+.banner,
+.toast,
+.ptr,
+.nav-icon,
+.glass-circle,
+.agent-row,
+.seg,
+.act,
+.mic,
+.send,
+.new-badge,
+.code-copy {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.msg,
+.msg .bubble,
+.msg .bubble *:not(.code-copy) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* The composer is a real text field: selection, the caret and the paste
+   callout have to keep working there. */
+.dock textarea,
+.dock input {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Press feedback has to land on touch-down; a running transition on the same
+   property would delay it by its duration. */
+.agent-row:active,
+.nav-icon:active,
+.seg:active,
+.act:active,
+.glass-circle:active,
+.mic:active,
+.send:active:not(:disabled),
+.new-badge:active,
+.code-copy:active {
+  transition-duration: 0s;
+}
+
+.seg:active {
+  opacity: 0.6;
+}
+
+/* The chat slides from the right on the way in, back to the right on the way
+   out, exactly like a UINavigationController push/pop. Only the snapshot
+   animation is used: the DOM swap is synchronous, so a slow frame cannot
+   tear the two screens. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(root) {
+    animation-duration: 0.32s;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation-duration: 0.32s;
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  html[data-nav="push"]::view-transition-old(root) {
+    animation-name: view-push-out;
+  }
+
+  html[data-nav="push"]::view-transition-new(root) {
+    animation-name: view-push-in;
+  }
+
+  html[data-nav="pop"]::view-transition-old(root) {
+    animation-name: view-pop-out;
+  }
+
+  html[data-nav="pop"]::view-transition-new(root) {
+    animation-name: view-pop-in;
+  }
+
+  @keyframes view-push-out {
+    to {
+      transform: translate3d(-28%, 0, 0);
+      opacity: 0.55;
+    }
+  }
+
+  @keyframes view-push-in {
+    from {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+
+  @keyframes view-pop-out {
+    to {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+
+  @keyframes view-pop-in {
+    from {
+      transform: translate3d(-28%, 0, 0);
+      opacity: 0.55;
+    }
+  }
+}
+
+/* Interactive edge-swipe back: the list is revealed underneath while the
+   chat follows the finger, then lifts a shadow like a card being pushed away. */
+.app.swipe-back .chat-view {
+  z-index: 5;
+  will-change: transform;
+  box-shadow: -14px 0 34px rgba(0, 0, 0, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  /* A listening state still has to be visible without the ring animating. */
+  .mic.is-listening::after {
+    animation: none !important;
+    opacity: 0.45;
+  }
+}

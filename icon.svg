@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Agent Core & Orbit Satellite. Geometry matches the raster master
+       (tmp/flat-icon-2.png): ring outer edge at r=131, stroke 9, a 34px
+       clearance around the satellite, white core r=52.5, blue satellite r=23. -->
+  <defs>
+    <mask id="orbit-gap">
+      <rect width="512" height="512" fill="#FFFFFF" />
+      <circle cx="348.6" cy="163.4" r="34" fill="#000000" />
+    </mask>
+  </defs>
+
+  <rect width="512" height="512" rx="115" fill="#0C0C0E" />
+
+  <g mask="url(#orbit-gap)">
+    <circle cx="256" cy="256" r="126.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="9" />
+  </g>
+
+  <circle cx="256" cy="256" r="52.5" fill="#FFFFFF" />
+  <circle cx="348.6" cy="163.4" r="23" fill="#0A84FF" />
+</svg>
