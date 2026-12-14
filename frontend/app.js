@@ -1101,7 +1101,63 @@ function supportsViewTransition() {
 }
 
 function navigate(update, direction) {
-  if (!supportsViewTransition() || document.documentElement.dataset.nav) {
+  if (prefersReducedMotion() || document.documentElement.dataset.nav) {
+    update();
+    return;
+  }
+  if (!supportsViewTransition()) {
+    /* Fallback CSS slide animation for WKWebView / browsers without View Transitions API */
+    if (direction === "push") {
+      update();
+      el.listView.classList.remove("hidden");
+      el.chatView.style.transition = "none";
+      el.chatView.style.transform = "translate3d(100%, 0, 0)";
+      el.listView.style.transition = "none";
+      el.listView.style.transform = "translate3d(0, 0, 0)";
+      el.listView.style.opacity = "1";
+      void el.chatView.offsetWidth;
+      el.app.classList.add("swipe-back");
+      el.chatView.style.transition = "transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1)";
+      el.chatView.style.transform = "translate3d(0, 0, 0)";
+      el.listView.style.transition = "transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.3s ease";
+      el.listView.style.transform = "translate3d(-28%, 0, 0)";
+      el.listView.style.opacity = "0.55";
+      window.setTimeout(() => {
+        el.app.classList.remove("swipe-back");
+        el.chatView.style.transition = "";
+        el.chatView.style.transform = "";
+        el.listView.style.transition = "";
+        el.listView.style.transform = "";
+        el.listView.style.opacity = "";
+        if (state.roomId) el.listView.classList.add("hidden");
+      }, 310);
+      return;
+    }
+    if (direction === "pop") {
+      el.listView.classList.remove("hidden");
+      el.listView.style.transition = "none";
+      el.listView.style.transform = "translate3d(-28%, 0, 0)";
+      el.listView.style.opacity = "0.55";
+      el.chatView.style.transition = "none";
+      el.chatView.style.transform = "translate3d(0, 0, 0)";
+      void el.chatView.offsetWidth;
+      el.app.classList.add("swipe-back");
+      el.chatView.style.transition = "transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1)";
+      el.chatView.style.transform = "translate3d(100%, 0, 0)";
+      el.listView.style.transition = "transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.3s ease";
+      el.listView.style.transform = "translate3d(0, 0, 0)";
+      el.listView.style.opacity = "1";
+      window.setTimeout(() => {
+        el.app.classList.remove("swipe-back");
+        el.chatView.style.transition = "";
+        el.chatView.style.transform = "";
+        el.listView.style.transition = "";
+        el.listView.style.transform = "";
+        el.listView.style.opacity = "";
+        update();
+      }, 310);
+      return;
+    }
     update();
     return;
   }
@@ -1678,8 +1734,11 @@ function syncKeyboardInset() {
   if (viewport) {
     const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
     root.style.setProperty("--kb-inset", Math.round(covered) + "px");
+    if (covered > 0) root.style.setProperty("--kb-inset-bottom", "0px");
+    else root.style.removeProperty("--kb-inset-bottom");
   } else {
     root.style.setProperty("--kb-inset", "0px");
+    root.style.removeProperty("--kb-inset-bottom");
   }
   if (window.scrollY !== 0) window.scrollTo(0, 0);
 }
@@ -2010,6 +2069,8 @@ window.addEventListener("online", () => {
 /* ---------------------------------------------------------------- startup */
 
 (async function start() {
+  /* Enable immediate :active states on iOS WebKit */
+  document.addEventListener("touchstart", () => {}, { passive: true });
   setFilter("all");
   syncDock();
   syncKeyboardInset();
