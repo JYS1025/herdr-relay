@@ -1732,15 +1732,18 @@ function syncKeyboardInset() {
   const viewport = window.visualViewport;
   const root = document.documentElement;
   if (viewport) {
-    const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
-    root.style.setProperty("--kb-inset", Math.round(covered) + "px");
-    if (covered > 0) root.style.setProperty("--kb-inset-bottom", "0px");
+    root.style.setProperty("--vv-top", Math.round(viewport.offsetTop) + "px");
+    root.style.setProperty("--vv-height", Math.round(viewport.height) + "px");
+    const kbOpen = window.innerHeight - viewport.height > 80;
+    if (kbOpen) root.style.setProperty("--kb-inset-bottom", "0px");
     else root.style.removeProperty("--kb-inset-bottom");
   } else {
-    root.style.setProperty("--kb-inset", "0px");
+    root.style.removeProperty("--vv-top");
+    root.style.removeProperty("--vv-height");
     root.style.removeProperty("--kb-inset-bottom");
   }
-  if (window.scrollY !== 0) window.scrollTo(0, 0);
+  root.style.setProperty("--kb-inset", "0px");
+  if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
 }
 
 function scheduleKeyboardSync() {
@@ -1750,6 +1753,16 @@ function scheduleKeyboardSync() {
     kb.pending = false;
     syncKeyboardInset();
   });
+}
+
+function syncKeyboardBurst() {
+  scheduleKeyboardSync();
+  window.setTimeout(scheduleKeyboardSync, 60);
+  window.setTimeout(scheduleKeyboardSync, 160);
+  window.setTimeout(() => {
+    scheduleKeyboardSync();
+    if (state.roomId && isNearBottom()) scrollToBottom();
+  }, 320);
 }
 
 /* ------------------------------------------- interactive swipe back
@@ -2021,8 +2034,8 @@ window.addEventListener(
   },
   { passive: true }
 );
-el.input.addEventListener("focus", scheduleKeyboardSync);
-el.input.addEventListener("blur", scheduleKeyboardSync);
+el.input.addEventListener("focus", syncKeyboardBurst);
+el.input.addEventListener("blur", syncKeyboardBurst);
 
 el.messages.addEventListener("scroll", updateBadge, { passive: true });
 el.messages.addEventListener("click", async (event) => {

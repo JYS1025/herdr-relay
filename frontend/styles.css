@@ -99,7 +99,9 @@
 html,
 body {
   margin: 0;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
   background: var(--list-canvas);
   color: var(--label);
   font-family: var(--font-ui);
@@ -141,9 +143,10 @@ textarea:focus-visible {
 
 .app {
   position: fixed;
-  inset: 0;
-  height: 100%;
-  height: 100dvh;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vv-height, 100dvh);
   overflow: hidden;
 }
 
@@ -153,7 +156,6 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   height: 100%;
-  height: 100dvh;
 }
 
 /* ============================================================ agent list */
