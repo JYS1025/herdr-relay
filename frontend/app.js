@@ -39,6 +39,9 @@ const el = {
   listSub: document.getElementById("listSub"),
   listNav: document.getElementById("listNav"),
   refresh: document.getElementById("refreshBtn"),
+  bell: document.getElementById("bellBtn"),
+  ptr: document.getElementById("ptr"),
+  ptrRing: document.querySelector("#ptr .ptr-ring"),
   segmented: document.getElementById("segmented"),
   segThumb: document.getElementById("segThumb"),
   agentList: document.getElementById("agentList"),
@@ -108,6 +111,20 @@ const state = {
   lastBubble: null,
   lastTs: null,
   toastTimer: null,
+  optimistic: null,
+  historyKey: "",
+};
+
+/* Push, keyboard, swipe and pull-to-refresh state. Kept out of `state` because
+   none of it is ever sent to the relay. */
+const push = {
+  supported: false,
+  busy: false,
+  granted: false,
+};
+
+const kb = {
+  pending: false,
 };
 
 /* ----------------------------------------------------------------- utils */
@@ -589,8 +606,7 @@ function syncCurrentFromList() {
 function handleRoomFrame(data) {
   if (data.type === "history") {
     if (data.agent) state.current = data.agent;
-    resetConversation();
-    for (const msg of data.messages || []) appendMessage(msg, false);
+    renderHistory(data.messages);
     updateChatHeader();
     scrollToBottom();
     return;
@@ -932,8 +948,32 @@ function resetConversation() {
   el.newBadge.classList.add("hidden");
 }
 
+/* Draw a full history once. The WebSocket sends the same snapshot right after
+   the REST call that already painted it; redrawing an identical conversation
+   would blank the chat for a frame in the middle of the push animation. */
+function renderHistory(messages) {
+  const list = messages || [];
+  const key = list.map((message) => message.id).join(",");
+  if (key === state.historyKey) return;
+  state.historyKey = key;
+  resetConversation();
+  for (const message of list) appendMessage(message, false);
+  scrollToBottom();
+}
+
 function appendMessage(msg, live) {
-  if (!msg || state.seen.has(msg.id)) return;
+  if (!msg || state.seen.has(msg.id)) return null;
+  /* The relay echoes our own prompt back over the socket. When that echo
+     arrives before the HTTP response, it replaces the provisional bubble
+     instead of sitting next to it. */
+  if (
+    state.optimistic &&
+    msg.id !== state.optimistic.id &&
+    msg.role === state.optimistic.role &&
+    msg.content === state.optimistic.text
+  ) {
+    dropOptimistic();
+  }
   state.seen.add(msg.id);
   state.messages.push(msg);
 
@@ -947,7 +987,7 @@ function appendMessage(msg, live) {
     state.lastBubble = null;
     state.lastTs = msg.created_at;
     if (live) afterAppend(msg, near);
-    return;
+    return node;
   }
 
   const startsGroup =
@@ -983,6 +1023,7 @@ function appendMessage(msg, live) {
 
   state.lastTs = msg.created_at;
   if (live) afterAppend(msg, near);
+  return wrap;
 }
 
 function afterAppend(msg, wasNearBottom) {
@@ -1043,22 +1084,84 @@ function setApprove(blocked) {
   if (isNearBottom()) scrollToBottom();
 }
 
-async function openRoom(agentId) {
-  state.current = state.agents.find((agent) => agent.id === agentId) || {
+/* ------------------------------------------------------ screen transition
+
+   The two screens swap inside `document.startViewTransition()` so the list
+   pushes left and the chat arrives from the right, like a UINavigationController
+   push; going back is the same animation reversed. Where the API is missing
+   (older Safari/Chrome, or reduced motion) the swap is instant — the app never
+   depends on the animation to work. */
+
+function prefersReducedMotion() {
+  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function supportsViewTransition() {
+  return typeof document.startViewTransition === "function" && !prefersReducedMotion();
+}
+
+function navigate(update, direction) {
+  if (!supportsViewTransition() || document.documentElement.dataset.nav) {
+    update();
+    return;
+  }
+  document.documentElement.dataset.nav = direction;
+  try {
+    const transition = document.startViewTransition(update);
+    transition.finished
+      .catch(() => {})
+      .finally(() => {
+        delete document.documentElement.dataset.nav;
+      });
+    // Belt and braces: a transition that never reports finished must not
+    // disable the animations for the rest of the session.
+    window.setTimeout(() => {
+      if (document.documentElement.dataset.nav === direction) {
+        delete document.documentElement.dataset.nav;
+      }
+    }, 600);
+  } catch (_) {
+    delete document.documentElement.dataset.nav;
+    update();
+  }
+}
+
+async function openRoom(agentId, options = {}) {
+  if (state.roomId === agentId && options.animated !== false) return;
+  const summary = state.agents.find((agent) => agent.id === agentId) || {
     id: agentId,
     display_name: agentId,
   };
-  state.roomId = agentId;
-  resetConversation();
-  if (dictation.listening) stopDictation();
-  el.listView.classList.add("hidden");
-  el.chatView.classList.remove("hidden");
-  el.app.classList.add("chat-open");
-  el.input.value = "";
-  resizeInput();
-  setApprove(false);
-  updateChatHeader();
-  syncDock();
+
+  /* History first: the local SQLite answers in a few milliseconds, and having
+     the bubbles rendered before the swap means the transition shows the real
+     conversation instead of an empty canvas filling in behind it. */
+  let data = null;
+  try {
+    data = await api(`/api/agents/${encodeURIComponent(agentId)}/messages?limit=200`);
+  } catch (err) {
+    toast("기록을 불러오지 못했습니다: " + err.message);
+  }
+
+  const apply = () => {
+    state.current = (data && data.agent) || summary;
+    state.roomId = agentId;
+    state.optimistic = null;
+    state.historyKey = "";
+    resetConversation();
+    if (dictation.listening) stopDictation();
+    el.input.value = "";
+    resizeInput();
+    setApprove(false);
+    updateChatHeader();
+    swapViews("chat");
+    renderHistory((data && data.messages) || []);
+    syncDock();
+    scrollToBottom();
+  };
+
+  if (options.animated === false) apply();
+  else navigate(apply, "push");
 
   if (state.listWs) {
     state.listWs.onclose = null;
@@ -1066,64 +1169,102 @@ async function openRoom(agentId) {
     state.listWs = null;
   }
   clearInterval(state.pingTimer);
-
-  try {
-    const data = await api(`/api/agents/${encodeURIComponent(agentId)}/messages?limit=200`);
-    if (data.agent) state.current = data.agent;
-    resetConversation();
-    for (const msg of data.messages || []) appendMessage(msg, false);
-    updateChatHeader();
-    scrollToBottom();
-  } catch (err) {
-    toast("기록을 불러오지 못했습니다: " + err.message);
-  }
   connectRoom(agentId);
 }
 
-function closeRoom() {
-  state.roomId = null;
-  state.current = null;
-  if (dictation.listening) stopDictation();
-  resetConversation();
+function swapViews(which) {
+  const chat = which === "chat";
+  el.listView.classList.toggle("hidden", chat);
+  el.chatView.classList.toggle("hidden", !chat);
+  el.app.classList.toggle("chat-open", chat);
+}
+
+function closeRoom(options = {}) {
+  if (!state.roomId) return;
+  const apply = () => {
+    state.roomId = null;
+    state.current = null;
+    state.optimistic = null;
+    state.historyKey = "";
+    if (dictation.listening) stopDictation();
+    resetConversation();
+    swapViews("list");
+    el.chatName.textContent = "에이전트";
+    el.chatSub.textContent = "";
+    el.input.value = "";
+    resizeInput();
+    setApprove(false);
+    setNavCollapsed(el.listScroll.scrollTop > 20);
+  };
+
   if (state.roomWs) {
     state.roomWs.onclose = null;
     state.roomWs.close();
     state.roomWs = null;
   }
-  el.chatView.classList.add("hidden");
-  el.listView.classList.remove("hidden");
-  el.app.classList.remove("chat-open");
-  el.chatName.textContent = "에이전트";
-  el.chatSub.textContent = "";
-  el.input.value = "";
-  resizeInput();
-  setApprove(false);
-  setNavCollapsed(el.listScroll.scrollTop > 20);
+  if (options.animated === false) apply();
+  else navigate(apply, "pop");
+
   loadAgents();
   connectList();
 }
 
 /* ---------------------------------------------------------------- actions */
 
+/* Optimistic UI: the bubble (or the status line) changes on touch-up and is
+   reconciled with the relay's answer. A failed send puts the text back in the
+   composer and removes the bubble it never confirmed. */
+
+function provisionalMessage(role, kind, content) {
+  return {
+    id: "pending-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+    role,
+    kind,
+    content,
+    created_at: Date.now() / 1000,
+  };
+}
+
+function dropOptimistic() {
+  const pending = state.optimistic;
+  state.optimistic = null;
+  if (!pending) return;
+  if (pending.node && pending.node.isConnected) pending.node.remove();
+  if (state.lastBubble && state.lastBubble.wrap === pending.node) state.lastBubble = null;
+  state.messages = state.messages.filter((message) => message.id !== pending.id);
+}
+
 async function sendPrompt() {
   const text = el.input.value;
   if (dictation.listening) stopDictation();
   if (!text.trim() || !state.roomId || state.sending) return;
+  const roomId = state.roomId;
   state.sending = true;
   el.send.disabled = true;
+
+  const provisional = provisionalMessage("user", "prompt", text);
+  const node = appendMessage(provisional, true);
+  state.optimistic = { id: provisional.id, node, text, roomId, role: "user" };
+  el.input.value = "";
+  resizeInput();
+
   try {
-    const data = await api(`/api/agents/${encodeURIComponent(state.roomId)}/prompt`, {
+    const data = await api(`/api/agents/${encodeURIComponent(roomId)}/prompt`, {
       method: "POST",
       body: JSON.stringify({ text }),
     });
+    dropOptimistic();
     if (data && data.message) appendMessage(data.message, true);
     if (data && data.agent) {
       state.current = data.agent;
       updateChatHeader();
     }
-    el.input.value = "";
-    resizeInput();
   } catch (err) {
+    dropOptimistic();
+    if (!el.input.value.trim()) {
+      el.input.value = text;
+      resizeInput();
+    }
     if (err.status === 409 || err.code === "agent_blocked") {
       toast("답을 기다리는 중입니다. 승인 또는 취소를 먼저 눌러 주세요.");
       setApprove(true);
@@ -1136,21 +1277,54 @@ async function sendPrompt() {
   }
 }
 
+const KEY_LABEL = {
+  approve: "Approve (Enter)",
+  cancel: "Cancel (Esc)",
+  stop: "Stop (Ctrl+C)",
+};
+
 async function sendKey(key) {
   if (!state.roomId) return;
+  const roomId = state.roomId;
+  const before = state.current;
   const buttons = el.actionStrip.querySelectorAll("button");
   buttons.forEach((button) => (button.disabled = true));
+
+  /* The terminal answers in a second or two; until then the phone shows the
+     decision it just made (the strip closes on approve) and the system line
+     that the relay will store anyway. */
+  const provisional = provisionalMessage("system", "approval", KEY_LABEL[key] || key);
+  const node = appendMessage(provisional, true);
+  state.optimistic = {
+    id: provisional.id,
+    node,
+    text: provisional.content,
+    roomId,
+    role: "system",
+  };
+  if (state.current) {
+    state.current = {
+      ...state.current,
+      status: key === "approve" ? "working" : "idle",
+    };
+    updateChatHeader();
+  }
+
   try {
-    const data = await api(`/api/agents/${encodeURIComponent(state.roomId)}/keys`, {
+    const data = await api(`/api/agents/${encodeURIComponent(roomId)}/keys`, {
       method: "POST",
       body: JSON.stringify({ key }),
     });
+    dropOptimistic();
     if (data && data.message) appendMessage(data.message, true);
     if (data && data.agent) {
       state.current = data.agent;
       updateChatHeader();
     }
   } catch (err) {
+    dropOptimistic();
+    state.current = before;
+    updateChatHeader();
     toast("키 전송 실패: " + err.message);
   } finally {
     buttons.forEach((button) => (button.disabled = false));
@@ -1316,6 +1490,392 @@ function setNavCollapsed(collapsed) {
   el.listNav.classList.toggle("is-collapsed", collapsed);
 }
 
+/* ------------------------------------------------------------ notifications
+
+   Web Push on iOS is a Home Screen feature: a Safari tab has no PushManager,
+   so the bell explains the two steps (Safari → 홈 화면에 추가, over HTTPS)
+   instead of failing silently. The bell is the only control: subscribed shows
+   tinted, off shows grey, blocked shows dimmed. */
+
+const PUSH_UNSUPPORTED =
+  "아이폰에서는 Safari → 홈 화면에 추가 후 HTTPS로 열어야 알림을 켤 수 있어요.";
+const PUSH_DENIED = "알림이 차단되어 있어요. 설정 > 알림 > HERDR에서 허용해 주세요.";
+const PUSH_FAILED = "알림을 켜지 못했어요. 잠시 뒤 다시 시도해 주세요.";
+
+function pushSupported() {
+  return (
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window &&
+    window.isSecureContext
+  );
+}
+
+/* base64url → Uint8Array, the form applicationServerKey expects. */
+function base64urlToBytes(value) {
+  const padded = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4));
+  const bytes = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
+  return bytes;
+}
+
+/* Turning notifications off is a decision, not a missing subscription: it is
+   remembered so the silent re-subscribe below does not undo it. */
+function pushOptOut() {
+  try {
+    return localStorage.getItem("pushOff") === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function setPushOptOut(off) {
+  try {
+    if (off) localStorage.setItem("pushOff", "1");
+    else localStorage.removeItem("pushOff");
+  } catch (_) {
+    /* private mode */
+  }
+}
+
+function paintBell(subscribed) {
+  const denied =
+    push.supported && "Notification" in window && Notification.permission === "denied";
+  el.bell.classList.toggle("is-on", Boolean(subscribed));
+  el.bell.classList.toggle("is-denied", !subscribed && denied);
+  el.bell.setAttribute("aria-pressed", subscribed ? "true" : "false");
+  el.bell.setAttribute("aria-label", subscribed ? "알림 끄기" : "알림 켜기");
+  el.bell.title = subscribed ? "알림 켜짐" : denied ? "알림이 차단됨" : "알림 꺼짐";
+}
+
+async function pushRegistration() {
+  if (!("serviceWorker" in navigator)) return null;
+  try {
+    return await navigator.serviceWorker.ready;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function currentSubscription() {
+  try {
+    const reg = await pushRegistration();
+    if (!reg || !reg.pushManager) return null;
+    return await reg.pushManager.getSubscription();
+  } catch (_) {
+    return null;
+  }
+}
+
+async function subscribePush(options = {}) {
+  const quiet = Boolean(options.quiet);
+  const reg = await pushRegistration();
+  if (!reg || !reg.pushManager) throw new Error("push manager unavailable");
+  if (Notification.permission !== "granted") {
+    if (quiet) return false;
+    const answered = await Notification.requestPermission();
+    if (answered !== "granted") {
+      paintBell(false);
+      toast(answered === "denied" ? PUSH_DENIED : "알림 권한이 승인되지 않았어요.");
+      return false;
+    }
+  }
+  push.granted = true;
+
+  const key = await api("/api/push/vapid-public-key");
+  const subscription = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: base64urlToBytes(key.public_key),
+  });
+  const payload = subscription.toJSON();
+  await api("/api/push/subscribe", {
+    method: "POST",
+    body: JSON.stringify({
+      endpoint: payload.endpoint,
+      keys: { p256dh: payload.keys.p256dh, auth: payload.keys.auth },
+    }),
+  });
+  paintBell(true);
+  setPushOptOut(false);
+  if (!quiet) toast("알림을 켰어요. 확인이 필요하거나 작업이 끝나면 알려드릴게요.", 4400);
+  return true;
+}
+
+async function unsubscribePush() {
+  const subscription = await currentSubscription();
+  if (subscription) {
+    const endpoint = subscription.endpoint;
+    try {
+      await subscription.unsubscribe();
+    } catch (_) {
+      /* the browser already dropped it */
+    }
+    try {
+      await api("/api/push/unsubscribe", {
+        method: "POST",
+        body: JSON.stringify({ endpoint }),
+      });
+    } catch (_) {
+      /* the relay prunes it on the next 410 */
+    }
+  }
+  paintBell(false);
+  setPushOptOut(true);
+  toast("알림을 껐어요.");
+}
+
+async function togglePush() {
+  if (push.busy) return;
+  if (!pushSupported()) {
+    toast(PUSH_UNSUPPORTED, 6400);
+    return;
+  }
+  push.busy = true;
+  el.bell.classList.add("is-busy");
+  try {
+    const existing = await currentSubscription();
+    if (existing) await unsubscribePush();
+    else await subscribePush();
+  } catch (err) {
+    toast(PUSH_FAILED + (err && err.message ? " (" + err.message + ")" : ""), 5200);
+    paintBell(false);
+  } finally {
+    push.busy = false;
+    el.bell.classList.remove("is-busy");
+  }
+}
+
+async function refreshPushState() {
+  push.supported = pushSupported();
+  if (!push.supported) {
+    paintBell(false);
+    return;
+  }
+  push.granted = Notification.permission === "granted";
+  const subscription = await currentSubscription();
+  paintBell(Boolean(subscription));
+  // iOS drops a subscription now and then; heal it on the next open silently.
+  if (!subscription && push.granted && !pushOptOut()) {
+    try {
+      await subscribePush({ quiet: true });
+    } catch (_) {
+      /* the next tap reports it */
+    }
+  }
+}
+
+/* ------------------------------------------------ iOS keyboard inset
+
+   The keyboard shrinks the visual viewport, not the layout viewport, so the
+   dock would sit behind it. --kb-inset is the covered height; the CSS moves
+   the dock up by it and gives the conversation that much extra bottom
+   padding, which keeps the last bubble visible above the composer. */
+
+function syncKeyboardInset() {
+  const viewport = window.visualViewport;
+  const root = document.documentElement;
+  if (viewport) {
+    const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    root.style.setProperty("--kb-inset", Math.round(covered) + "px");
+  } else {
+    root.style.setProperty("--kb-inset", "0px");
+  }
+  if (window.scrollY !== 0) window.scrollTo(0, 0);
+}
+
+function scheduleKeyboardSync() {
+  if (kb.pending) return;
+  kb.pending = true;
+  requestAnimationFrame(() => {
+    kb.pending = false;
+    syncKeyboardInset();
+  });
+}
+
+/* ------------------------------------------- interactive swipe back
+
+   A touch that starts inside the left 24 pt moves the chat with the finger and
+   reveals the list underneath; past a third of the screen (or a quick flick)
+   releasing finishes the pop, otherwise the chat springs back. */
+
+const swipe = {
+  active: false,
+  locked: false,
+  startX: 0,
+  startY: 0,
+  dx: 0,
+  lastX: 0,
+  lastT: 0,
+  velocity: 0,
+  roomId: null,
+};
+
+function swipeBegin(event) {
+  if (!state.roomId || event.touches.length !== 1) return;
+  if (dictation.listening || document.documentElement.dataset.nav) return;
+  const touch = event.touches[0];
+  if (touch.clientX > 24) return;
+  swipe.active = true;
+  swipe.locked = false;
+  swipe.dx = 0;
+  swipe.startX = touch.clientX;
+  swipe.startY = touch.clientY;
+  swipe.lastX = touch.clientX;
+  swipe.lastT = event.timeStamp;
+  swipe.velocity = 0;
+  swipe.roomId = state.roomId;
+}
+
+function swipeMove(event) {
+  if (!swipe.active) return;
+  const touch = event.touches[0];
+  const dx = touch.clientX - swipe.startX;
+  const dy = touch.clientY - swipe.startY;
+
+  if (!swipe.locked) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+      swipeReset();
+      return;
+    }
+    if (dx <= 4) return;
+    swipe.locked = true;
+    el.app.classList.add("swipe-back");
+    el.listView.classList.remove("hidden");
+    el.chatView.style.transition = "none";
+  }
+  event.preventDefault();
+  swipe.dx = Math.max(0, dx);
+  el.chatView.style.transform = `translate3d(${swipe.dx}px, 0, 0)`;
+
+  const now = event.timeStamp;
+  const elapsed = Math.max(1, now - swipe.lastT);
+  swipe.velocity = (touch.clientX - swipe.lastX) / elapsed;
+  swipe.lastX = touch.clientX;
+  swipe.lastT = now;
+}
+
+function swipeReset() {
+  swipe.active = false;
+  swipe.locked = false;
+  swipe.dx = 0;
+}
+
+function swipeSnapBack() {
+  swipeReset();
+  el.chatView.style.transition = "transform 0.24s cubic-bezier(0.2, 0.9, 0.3, 1)";
+  el.chatView.style.transform = "";
+  window.setTimeout(() => {
+    el.app.classList.remove("swipe-back");
+    el.chatView.style.transition = "";
+    if (state.roomId) el.listView.classList.add("hidden");
+  }, 240);
+}
+
+function swipeFinish() {
+  const width = el.app.clientWidth || window.innerWidth;
+  const from = swipe.dx;
+  const roomId = swipe.roomId;
+  swipeReset();
+  el.chatView.style.transition = "transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1)";
+  el.chatView.style.transform = `translate3d(${Math.max(width, from)}px, 0, 0)`;
+  window.setTimeout(() => {
+    el.chatView.style.transition = "";
+    el.chatView.style.transform = "";
+    el.app.classList.remove("swipe-back");
+    // Only close the room the gesture started on, never one opened meanwhile.
+    if (state.roomId && state.roomId === roomId) closeRoom({ animated: false });
+  }, 220);
+}
+
+function swipeEnd() {
+  if (!swipe.active) return;
+  const travelled = swipe.dx;
+  if (!swipe.locked) {
+    /* A plain tap (the back button included): nothing was dragged. */
+    swipeReset();
+    return;
+  }
+  const quick = swipe.velocity > 0.45;
+  const commit = travelled > 96 || (travelled > 40 && quick);
+  if (!commit) {
+    swipeSnapBack();
+    return;
+  }
+  swipeFinish();
+}
+
+/* --------------------------------------------------- pull to refresh
+
+   The list is a scroller of its own, so a pull at the top is ours to draw: the
+   content follows the finger a little, a ring fills and turns tinted at the
+   threshold, and releasing past it refreshes the agent list. */
+
+const ptr = {
+  active: false,
+  loading: false,
+  startY: 0,
+  pull: 0,
+  threshold: 64,
+  max: 110,
+};
+
+function paintPull(pull, animate) {
+  ptr.pull = pull;
+  el.ptr.style.opacity = pull > 0 ? String(Math.min(1, pull / 36)) : "0";
+  el.ptr.classList.toggle("is-ready", pull >= ptr.threshold);
+  el.ptrRing.style.transform = `rotate(${Math.min(pull / ptr.threshold, 1) * 270}deg)`;
+  el.listScroll.style.transition = animate
+    ? "transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)"
+    : "none";
+  el.listScroll.style.transform = pull ? `translate3d(0, ${pull}px, 0)` : "";
+}
+
+async function pullRefresh() {
+  ptr.loading = true;
+  el.ptr.classList.add("is-refreshing");
+  paintPull(ptr.threshold + 6, true);
+  try {
+    await loadAgents(true);
+  } finally {
+    ptr.loading = false;
+    el.ptr.classList.remove("is-refreshing");
+    paintPull(0, true);
+  }
+}
+
+function pullBegin(event) {
+  if (ptr.loading || event.touches.length !== 1) return;
+  if (el.listScroll.scrollTop > 0) return;
+  ptr.active = true;
+  ptr.startY = event.touches[0].clientY;
+  ptr.pull = 0;
+}
+
+function pullMove(event) {
+  if (!ptr.active || ptr.loading || !event.touches.length) return;
+  const dy = event.touches[0].clientY - ptr.startY;
+  if (dy <= 0) {
+    if (ptr.pull) paintPull(0, false);
+    return;
+  }
+  if (el.listScroll.scrollTop > 0) {
+    ptr.active = false;
+    paintPull(0, false);
+    return;
+  }
+  event.preventDefault();
+  paintPull(Math.min(ptr.max, dy * 0.55), false);
+}
+
+function pullEnd() {
+  if (!ptr.active) return;
+  ptr.active = false;
+  if (ptr.pull <= 0) return; /* a plain tap: leave the list untouched */
+  if (ptr.pull >= ptr.threshold && !ptr.loading) pullRefresh();
+  else paintPull(0, true);
+}
+
 /* ----------------------------------------------------------------- events */
 
 el.composer.addEventListener("submit", (event) => {
@@ -1351,7 +1911,7 @@ el.segmented.addEventListener("click", (event) => {
   if (button) setFilter(button.dataset.filter);
 });
 
-el.back.addEventListener("click", closeRoom);
+el.back.addEventListener("click", () => closeRoom());
 el.refresh.addEventListener("click", async () => {
   if (state.roomId) return;
   await loadAgents(true);
@@ -1361,11 +1921,49 @@ el.chatRefresh.addEventListener("click", async () => {
   el.chatRefresh.classList.add("is-busy");
   const id = state.roomId;
   try {
-    await openRoom(id);
+    await openRoom(id, { animated: false });
   } finally {
     setTimeout(() => el.chatRefresh.classList.remove("is-busy"), 400);
   }
 });
+
+el.bell.addEventListener("click", togglePush);
+
+/* Edge-swipe back lives on the whole chat view so a drag that starts on the
+   header or a bubble still counts; it only arms inside the left 24 pt. */
+el.chatView.addEventListener("touchstart", swipeBegin, { passive: true });
+el.chatView.addEventListener("touchmove", swipeMove, { passive: false });
+el.chatView.addEventListener("touchend", swipeEnd);
+el.chatView.addEventListener("touchcancel", () => {
+  if (swipe.active) swipeSnapBack();
+});
+
+el.listScroll.addEventListener("touchstart", pullBegin, { passive: true });
+el.listScroll.addEventListener("touchmove", pullMove, { passive: false });
+el.listScroll.addEventListener("touchend", pullEnd);
+el.listScroll.addEventListener("touchcancel", pullEnd);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    const data = event.data || {};
+    if (data.type === "open-agent" && data.agentId) openRoom(data.agentId);
+  });
+}
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", scheduleKeyboardSync);
+  window.visualViewport.addEventListener("scroll", scheduleKeyboardSync);
+}
+window.addEventListener("resize", scheduleKeyboardSync);
+window.addEventListener(
+  "scroll",
+  () => {
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+  },
+  { passive: true }
+);
+el.input.addEventListener("focus", scheduleKeyboardSync);
+el.input.addEventListener("blur", scheduleKeyboardSync);
 
 el.messages.addEventListener("scroll", updateBadge, { passive: true });
 el.messages.addEventListener("click", async (event) => {
@@ -1401,6 +1999,7 @@ document.addEventListener("visibilitychange", () => {
   if (state.roomId && !state.roomWs) connectRoom(state.roomId);
   if (!state.roomId && !state.listWs) connectList();
   if (!state.roomId) loadAgents();
+  refreshPushState();
 });
 
 window.addEventListener("online", () => {
@@ -1413,6 +2012,7 @@ window.addEventListener("online", () => {
 (async function start() {
   setFilter("all");
   syncDock();
+  syncKeyboardInset();
   if ("serviceWorker" in navigator) {
     try {
       await navigator.serviceWorker.register("/sw.js");
@@ -1422,4 +2022,20 @@ window.addEventListener("online", () => {
   }
   await loadAgents();
   connectList();
+
+  /* A tap on a notification lands on /frontend/?agent=<id>: open that room,
+     then drop the parameter so a manual reload starts on the list. */
+  const wanted = params.get("agent");
+  if (wanted) {
+    params.delete("agent");
+    const query = params.toString();
+    history.replaceState(
+      null,
+      "",
+      location.pathname + (query ? "?" + query : "") + location.hash
+    );
+    await openRoom(wanted, { animated: false });
+  }
+
+  refreshPushState();
 })();

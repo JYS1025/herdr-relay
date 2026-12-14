@@ -52,6 +52,10 @@
   --card-head: rgba(118, 118, 128, 0.09);
   --hairline: rgba(60, 60, 67, 0.16);
   --code-inline: rgba(118, 118, 128, 0.16);
+
+  /* Height the iOS keyboard covers inside the layout viewport; written by
+     app.js from visualViewport so the dock can sit right above it. */
+  --kb-inset: 0px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -138,6 +142,8 @@ textarea:focus-visible {
 .app {
   position: fixed;
   inset: 0;
+  height: 100%;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -146,6 +152,8 @@ textarea:focus-visible {
   inset: 0;
   display: flex;
   flex-direction: column;
+  height: 100%;
+  height: 100dvh;
 }
 
 /* ============================================================ agent list */
@@ -167,6 +175,50 @@ textarea:focus-visible {
 
 .list-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* ---------------------------------------- pull to refresh (iOS spinner) */
+
+.ptr {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 52px);
+  left: 0;
+  right: 0;
+  z-index: 19;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ptr-ring {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--label-3);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 44 63;
+  stroke-dashoffset: 0;
+  transform: rotate(0deg);
+  transition: stroke 0.15s ease;
+}
+
+.ptr.is-ready .ptr-ring {
+  stroke: var(--tint);
+}
+
+.ptr.is-refreshing .ptr-ring {
+  stroke: var(--tint);
+  stroke-dasharray: 18 63;
+  animation: ptr-spin 0.72s linear infinite;
+}
+
+@keyframes ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .list-head {
@@ -477,6 +529,11 @@ textarea:focus-visible {
   transform: none;
 }
 
+.nav-actions {
+  display: flex;
+  align-items: center;
+}
+
 .nav-icon {
   display: grid;
   place-items: center;
@@ -503,6 +560,21 @@ textarea:focus-visible {
 
 .nav-icon.is-busy svg {
   animation: spin 0.9s linear infinite;
+}
+
+/* Bell: outline and grey while notifications are off, tinted with a light
+   fill while this device is subscribed. */
+.nav-icon.bell.is-on {
+  color: var(--tint);
+}
+
+.nav-icon.bell.is-on svg path:first-of-type {
+  fill: currentColor;
+  fill-opacity: 0.14;
+}
+
+.nav-icon.bell.is-denied {
+  color: var(--label-3);
 }
 
 @keyframes spin {
@@ -680,7 +752,7 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: calc(env(safe-area-inset-top) + 68px) 16px calc(var(--dock-h, 98px) + 12px);
+  padding: calc(env(safe-area-inset-top) + 68px) 16px calc(var(--dock-h, 98px) + var(--kb-inset, 0px) + 12px);
   scrollbar-width: none;
 }
 
@@ -1020,7 +1092,9 @@ textarea:focus-visible {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  /* Rides above the iOS keyboard: --kb-inset is the part of the layout
+     viewport the keyboard covers. */
+  bottom: var(--kb-inset, 0px);
   z-index: 15;
   display: flex;
   flex-direction: column;
@@ -1256,7 +1330,7 @@ textarea:focus-visible {
 .toast {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--dock-h, 98px) + 16px);
+  bottom: calc(var(--dock-h, 98px) + var(--kb-inset, 0px) + 16px);
   z-index: 40;
   max-width: 86%;
   padding: 9px 14px;
@@ -1271,6 +1345,136 @@ textarea:focus-visible {
   text-align: center;
   transform: translateX(-50%);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+}
+
+/* ============================================== native feel & gestures */
+
+/* Chrome (and iOS) draw a long-press callout and start a text selection on any
+   word it finds. The conversation is the only place where selecting text is
+   useful, so the chrome opts out and the bubbles opt back in. */
+.nav,
+.chat-nav,
+.list-head,
+.segmented,
+.group-head,
+.dock,
+.banner,
+.toast,
+.ptr,
+.nav-icon,
+.glass-circle,
+.agent-row,
+.seg,
+.act,
+.mic,
+.send,
+.new-badge,
+.code-copy {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.msg,
+.msg .bubble,
+.msg .bubble *:not(.code-copy) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* The composer is a real text field: selection, the caret and the paste
+   callout have to keep working there. */
+.dock textarea,
+.dock input {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Press feedback has to land on touch-down; a running transition on the same
+   property would delay it by its duration. */
+.agent-row:active,
+.nav-icon:active,
+.seg:active,
+.act:active,
+.glass-circle:active,
+.mic:active,
+.send:active:not(:disabled),
+.new-badge:active,
+.code-copy:active {
+  transition-duration: 0s;
+}
+
+.seg:active {
+  opacity: 0.6;
+}
+
+/* The chat slides from the right on the way in, back to the right on the way
+   out, exactly like a UINavigationController push/pop. Only the snapshot
+   animation is used: the DOM swap is synchronous, so a slow frame cannot
+   tear the two screens. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(root) {
+    animation-duration: 0.32s;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation-duration: 0.32s;
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  html[data-nav="push"]::view-transition-old(root) {
+    animation-name: view-push-out;
+  }
+
+  html[data-nav="push"]::view-transition-new(root) {
+    animation-name: view-push-in;
+  }
+
+  html[data-nav="pop"]::view-transition-old(root) {
+    animation-name: view-pop-out;
+  }
+
+  html[data-nav="pop"]::view-transition-new(root) {
+    animation-name: view-pop-in;
+  }
+
+  @keyframes view-push-out {
+    to {
+      transform: translate3d(-28%, 0, 0);
+      opacity: 0.55;
+    }
+  }
+
+  @keyframes view-push-in {
+    from {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+
+  @keyframes view-pop-out {
+    to {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+
+  @keyframes view-pop-in {
+    from {
+      transform: translate3d(-28%, 0, 0);
+      opacity: 0.55;
+    }
+  }
+}
+
+/* Interactive edge-swipe back: the list is revealed underneath while the
+   chat follows the finger, then lifts a shadow like a card being pushed away. */
+.app.swipe-back .chat-view {
+  z-index: 5;
+  will-change: transform;
+  box-shadow: -14px 0 34px rgba(0, 0, 0, 0.18);
 }
 
 @media (prefers-reduced-motion: reduce) {

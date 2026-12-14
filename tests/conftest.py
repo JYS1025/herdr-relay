@@ -26,6 +26,9 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
         list_refresh_ms=60,
         history_limit=300,
         relay_token="",
+        # The background notification watcher is opt-in per test: with it on, a
+        # `herdr agent list` (and a VAPID key file) would appear in every test.
+        notify_poll_interval=0,
     )
     values.update(overrides)
     return Settings(**values)

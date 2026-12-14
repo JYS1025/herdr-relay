@@ -28,7 +28,33 @@ iPhone PWA ──HTTPS/WSS──▶ Raspberry Pi 5 ──SSH(서버별 단일 �
 - **빠른 키**: `승인(Enter)` · `취소(Esc)` · `중지(Ctrl+C)`를 `herdr agent send-keys`로 보냅니다. 에이전트가 `blocked`이면 입력창 위에 승인 버튼이 주황색으로 점등됩니다.
 - **음성 입력**: 입력창 오른쪽 마이크 버튼을 누르고 말하면 받아쓴 한국어가 입력창에 바로 채워집니다. 문장이 끝나면 자동으로 멈추고, 말하는 도중 한 번 더 누르면 그 자리에서 확정합니다. 기존에 치던 글 뒤에 이어 붙고, 받아쓰는 동안 버튼은 `systemRed`로 점등됩니다.
 - **즉시 히스토리**: 모든 대화는 Pi의 SQLite(WAL)에 델타로 저장됩니다. 폰은 서버가 아니라 Pi에서 기록을 읽으므로 KVPN/SSH가 끊겨도 채팅이 바로 열립니다.
-- **온디맨드 폴링**: 폰이 WebSocket으로 보고 있는 방이 있을 때만 `read`를 폴링하고, 클라이언트가 없으면 SSH 명령을 전혀 보내지 않습니다.
+- **알림**: 목록 상단의 종 아이콘을 켜면 에이전트가 답을 기다리게 되거나(`blocked`) 작업이 끝났을 때(`working` → `done`/`idle`) 잠금화면·배너로 Web Push가 옵니다. 알림을 누르면 그 에이전트의 채팅방이 바로 열립니다.
+- **온디맨드 폴링**: 폰이 WebSocket으로 보고 있는 방이 있을 때만 `read`를 폴링합니다. 클라이언트가 없을 때 SSH를 건드리는 것은 알림 감시의 `list` 하나뿐입니다(기본 5분에 한 번).
+
+### 알림 (Web Push)
+
+폰이 앱을 닫아 둔 상태에서도 “확인 필요”를 놓치지 않게 하는 기능입니다. 별도 메신저 앱이나 APNs 인증서는 필요 없고, iOS 16.4 이상에서 **홈 화면에 추가한 PWA**로 동작합니다.
+
+- **켜기**: 목록 우상단의 종 아이콘 → 권한 허용. 켜지면 종이 파란색으로 점등되고, 다시 누르면 구독을 해제합니다.
+- **감시 주기**: `NOTIFY_POLL_INTERVAL`(기본 `300`초)마다 `herdr agent list` 한 번만 실행하고 상태 전이만 비교합니다. `read`는 부르지 않고, 알림 본문은 이미 저장된 마지막 출력에서 한 줄만 씁니다. `0`이면 감시를 끕니다.
+- **중복 없음**: 같은 상태가 이어지는 동안에는 보내지 않고, 전이한 순간에만 보냅니다. 서버가 응답하지 않은 턴은 캐시를 그대로 두므로 돌아왔을 때 모든 방이 "새 상태"로 다시 알리지 않습니다.
+- **누르면 그 방으로**: 알림을 탭하면 `/frontend/?agent=<id>`로 열리고, 앱이 이미 떠 있으면 그 방으로 바로 이동합니다.
+- **VAPID 키**: `VAPID_PRIVATE_KEY`가 없으면 첫 실행 때 `data/vapid.json`에 키 쌍을 만들어 저장합니다(0600). Pi를 새로 설치해도 키 작업 없이 바로 켤 수 있습니다. 키가 깨져 있어도 채팅은 그대로 돌고, 알림 API만 503과 이유를 돌려줍니다.
+- **아이폰 조건**: HTTPS로 열어야 하고, Safari의 **공유 → 홈 화면에 추가**로 설치한 뒤 그 아이콘에서 켜야 합니다. Safari 탭에서는 `PushManager`가 없어서 종을 누르면 그 안내만 뜹니다.
+- **확인**: `curl -X POST -H "X-Relay-Token: $RELAY_TOKEN" https://herdr.example.com/api/push/test` — 구독한 모든 폰으로 테스트 알림을 보내고 `{"sent", "failed", "removed"}`를 돌려줍니다.
+
+만료된 구독(앱 삭제·권한 철회)은 푸시 서비스가 404/410으로 답하는 순간 SQLite에서 지워집니다.
+
+### iOS PWA 감각
+
+웹앱이지만 홈 화면 앱처럼 동작하도록 다듬었습니다.
+
+- **키보드**: `visualViewport`의 `resize`/`scroll`로 키보드가 덮는 높이(`--kb-inset`)를 계산해 입력 도크를 키보드 바로 위로 올리고, 대화 영역은 그만큼 아래를 비웁니다. `window.scrollY`는 0으로 고정합니다.
+- **화면 전환**: 목록 ↔ 채팅을 `document.startViewTransition()`으로 바꿔 오른쪽에서 밀려 들어오고 오른쪽으로 빠지는 UIKit식 push/pop(0.32s)을 씁니다. `prefers-reduced-motion`이면 애니메이션 없이 즉시 전환합니다.
+- **엣지 스와이프**: 화면 왼쪽 24pt 안에서 오른쪽으로 끌면 뒤의 목록이 드러나고, 1/3 이상 끌거나 빠르게 튕기면 목록으로 돌아갑니다.
+- **당겨서 새로고침**: 목록 맨 위에서 아래로 당기면 iOS식 링 인디케이터가 차오르고, 임계값을 넘겨 놓으면 목록을 새로고침합니다.
+- **길게 누르기**: 내비게이션·행·버튼에서는 텍스트 선택과 콜아웃을 막고(`-webkit-user-select: none`), 말풍선과 코드 블록, 입력창은 그대로 선택·복사할 수 있습니다.
+- **즉시 반응**: 행·버튼은 누르는 순간 `:active` 피드백이 뜨고(전환 지연 없음), 프롬프트 전송과 승인/취소/중지도 응답을 기다리지 않고 먼저 화면에 반영한 뒤 실패하면 되돌립니다.
 
 ### 음성 입력 (받아쓰기)
 
@@ -63,8 +89,9 @@ herdr-relay/
 │       ├── config.py           # 설정(+ SSH_HOSTS/서버 라벨 검증) + 불변 4-명령 allowlist + 셸 인용
 │       ├── ssh_client.py       # 서버별 asyncssh 세션 풀/재연결 + 두 대짜리 MockHerdrTransport
 │       ├── herdr.py            # herdr CLI 래퍼·JSON 파서·델타 계산
-│       ├── db.py               # SQLite WAL, 스냅샷·메시지·이벤트
+│       ├── db.py               # SQLite WAL: 스냅샷·메시지·이벤트·푸시 구독
 │       ├── poller.py           # 활성 WebSocket이 있을 때만 폴링/브로드캐스트
+│       ├── push.py             # VAPID 키·구독·Web Push 발송 + 5분 상태 감시
 │       ├── main.py             # REST + WebSocket + PWA 정적 서빙
 │       └── __main__.py         # `python -m app` 실행 진입점
 ├── frontend/                   # 빌드 없는 모바일 PWA
@@ -79,10 +106,11 @@ herdr-relay/
 │       ├── kvpn-split.service
 │       └── herdr-relay.service
 ├── pytest.ini                  # 테스트 경로/파이썬 경로
-├── tests/                      # 94개 테스트 (Mock 모드, 네트워크 불필요)
+├── tests/                      # 155개 테스트 (Mock 모드, 네트워크 불필요)
 │   ├── test_herdr_allowlist.py
 │   ├── test_delta_sync.py
 │   ├── test_multiserver.py     # 서버 라벨/ID/라우팅/캐시 보호
+│   ├── test_push.py            # VAPID 키·구독 API·발송·410 정리·상태 감시
 │   └── test_api_ws.py
 └── docs/
     ├── architecture.png
@@ -104,7 +132,7 @@ RELAY_MODE=mock .venv/bin/uvicorn --app-dir backend app.main:app --host 127.0.0.
 # 또는: cd backend && RELAY_MODE=mock ../.venv/bin/python -m app   (.env의 HOST/PORT 사용)
 ```
 
-브라우저에서 <http://127.0.0.1:8787/frontend/> 를 엽니다. 가짜 서버 두 대(`gpu-node-01`, `gpu-node-02`)에 에이전트 6개가 뜹니다 — `builder`·`eval` 승인 대기, `reviewer`·`trainer` 작업 중, `docs` 완료(마크다운 표·코드 블록), 무명 셸 대기. 승인/취소/중지를 누르면 상태가 바뀌며 출력이 한 줄씩 흘러갑니다.
+브라우저에서 <http://127.0.0.1:8787/frontend/> 를 엽니다. 가짜 서버 두 대(`gpu-node-01`, `gpu-node-02`)에 에이전트 6개가 뜹니다 — `builder`·`eval` 승인 대기, `reviewer`·`trainer` 작업 중, `docs` 완료(마크다운 표·코드 블록), 무명 셸 대기. 승인/취소/중지를 누르면 상태가 바뀌며 출력이 한 줄씩 흘러갑니다. 알림을 시험하려면 데스크톱 Chrome에서 종 아이콘을 켜고 `curl -X POST localhost:8787/api/push/test`를 보내면 됩니다(HTTPS나 localhost면 구독이 됩니다).
 
 ```bash
 curl -s localhost:8787/api/health | python3 -m json.tool
@@ -144,6 +172,9 @@ nano ~/herdr-relay/.env
 | `SSH_KNOWN_HOSTS` | 호스트 키 검증용 known_hosts (첫 테스트 후 반드시 설정) |
 | `HERDR_BIN` | 보통 `herdr`. PATH에 없으면 절대경로(예: `/home/lab/.local/bin/herdr`). `~`는 셸에서 확장되지 않으므로 쓰지 않습니다 |
 | `RELAY_TOKEN` | 터널로 노출할 때 켜는 공유 비밀값 |
+| `NOTIFY_POLL_INTERVAL` | 알림 감시 주기(초, 기본 `300`). `0`이면 감시를 끕니다 |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push 키 쌍. 비워 두면 첫 실행 때 `data/vapid.json`에 자동 생성 |
+| `VAPID_SUBJECT` | 푸시 서비스에 알려줄 연락처(`mailto:` 또는 `https:`). 비워 두면 `mailto:herdr-relay@localhost` |
 
 KVPN 비밀번호는 `.env`가 아니라 root 전용 파일에 둡니다.
 
@@ -190,7 +221,7 @@ curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up
 ```
 
-아이폰에 Tailscale 앱을 설치하고 같은 계정으로 로그인한 뒤 `http://<pi-tailscale-ip>:8787/frontend/`를 엽니다. 사설망이라 HTTPS 인증서는 없지만, PWA 설치는 Safari의 **공유 → 홈 화면에 추가**로 됩니다. (iOS는 HTTP에서도 standalone 실행은 허용하지만, service worker는 보안 컨텍스트가 필요해 HTTPS에서만 동작합니다.)
+아이폰에 Tailscale 앱을 설치하고 같은 계정으로 로그인한 뒤 `http://<pi-tailscale-ip>:8787/frontend/`를 엽니다. 사설망이라 HTTPS 인증서는 없지만, PWA 설치는 Safari의 **공유 → 홈 화면에 추가**로 됩니다. (iOS는 HTTP에서도 standalone 실행은 허용하지만, service worker와 **Web Push는 보안 컨텍스트가 필요해 HTTPS에서만 동작합니다.** 알림을 쓰려면 아래 Cloudflare Tunnel 경로를 쓰세요.)
 
 **Cloudflare Tunnel + Access (HTTPS, 외부에서도)**
 
@@ -219,6 +250,15 @@ curl -H "X-Relay-Token: $RELAY_TOKEN" https://herdr.example.com/api/health
 ```
 
 PWA는 URL에 `?token=...`을 한 번 붙여 열면 localStorage에 저장하고 이후 요청에 자동으로 실어 보냅니다.
+
+**알림 켜기 (아이폰)**
+
+1. 위 HTTPS 주소를 Safari로 연다.
+2. **공유 → 홈 화면에 추가**로 설치하고, 홈 화면의 **HERDR** 아이콘으로 다시 연다(탭에서는 `PushManager`가 없습니다).
+3. 목록 우상단 **종 아이콘** → 알림 허용.
+4. `POST /api/push/test`로 테스트 알림을 받아 확인한다.
+
+구독은 `data/herdr-relay.db` 옆 테이블에 저장되고, 폰을 바꾸거나 앱을 지우면 다음 발송의 404/410에서 자동으로 정리됩니다.
 
 ## 서버가 여러 대일 때
 
@@ -260,6 +300,10 @@ herdr agent send-keys <name|w1:p2> enter|esc|ctrl+c
 | GET | `/api/agents/{id}/messages?limit=200&before_id=` | SQLite 히스토리(오래된→새 순) |
 | POST | `/api/agents/{id}/prompt` | `{"text":"..."}` → `herdr agent prompt` |
 | POST | `/api/agents/{id}/keys` | `{"key":"approve\|cancel\|stop"}` → `herdr agent send-keys` |
+| GET | `/api/push/vapid-public-key` | 브라우저 구독에 쓰는 VAPID 공개키 `{"public_key"}` |
+| POST | `/api/push/subscribe` | `{"endpoint","keys":{"p256dh","auth"}}` 구독 저장(같은 endpoint는 갱신) |
+| POST | `/api/push/unsubscribe` | `{"endpoint"}` 구독 삭제 |
+| POST | `/api/push/test` | 구독한 모든 기기로 테스트 알림, `{"total","sent","failed","removed"}` |
 | WS | `/ws/agents` | 접속 즉시 `{"type":"agents"}`, 상태 변화 시 갱신 |
 | WS | `/ws/agents/{id}` | 접속 즉시 `{"type":"history"}`, 이후 `message` · `agent` · `error` |
 
@@ -275,6 +319,7 @@ WebSocket 프레임은 모두 JSON이고, 클라이언트가 `"ping"`을 보내�
 - **SSH**: 키 기반 인증 권장. 첫 테스트 뒤 `SSH_KNOWN_HOSTS`를 설정해 호스트 키를 고정하세요. (미설정 시 편의를 위해 검증을 끕니다 — 신뢰할 수 있는 망에서만.)
 - **노출**: 기본 바인딩은 `127.0.0.1`. 외부 노출은 Tailscale 또는 Cloudflare Access 뒤에서만 하고, `RELAY_TOKEN`을 함께 켜세요.
 - **비밀값 분리**: `.env`(환경변수)와 `/etc/herdr-relay/kvpn.env`(KVPN 비밀번호)는 `.gitignore`로 제외되고, systemd 유닛은 root 전용 파일을 읽습니다.
+- **알림 범위**: 알림 감시도 `herdr agent list`만 부릅니다. 저장하는 것은 브라우저가 준 구독 정보(endpoint·공개키)뿐이고, VAPID 개인키는 `data/vapid.json`(0600, `data/`는 gitignore)에만 있으며 응답으로 나가지 않습니다. 공개키만 `/api/push/vapid-public-key`로 내보내고, 이 API도 `RELAY_TOKEN`을 요구합니다.
 
 ## 문제 해결
 
@@ -297,14 +342,16 @@ cd projects/herdr-relay
 - `test_herdr_allowlist.py` — 허용된 4개 명령만 통과, 셸 인젝션/타깃/키 거부, SSH 명령 조립, 끊김 후 재연결
 - `test_delta_sync.py` — WAL 모드, 델타 병합(중복 없음), 롤링 윈도우, 페이지네이션, 재시작 후 유지
 - `test_multiserver.py` — `SSH_HOSTS` 파싱/거부, 단일 서버 하위호환 id, 서버별 라우팅, 동명 에이전트 분리, 응답 없는 서버 캐시 보존, 스키마 마이그레이션, mock 마크다운 픽스처
-- `test_api_ws.py` — Mock 모드 REST/WebSocket, 프롬프트·승인·취소·중지, 히스토리, 정적 파일, 토큰 보호, **클라이언트가 없을 때 폴링 0회**
+- `test_push.py` — VAPID 자동 생성/환경 우선/불일치 거부, 구독 API와 토큰 보호, 테스트 발송·410 정리, 전이 감지와 중복 억제, 감시 주기/`0` 비활성, 프론트엔드 훅
+- `test_api_ws.py` — Mock 모드 REST/WebSocket, 프롬프트·승인·취소·중지, 히스토리, 정적 파일, 토큰 보호, **클라이언트가 없을 때 온디맨드 폴링 0회**
 
 모든 테스트는 `RELAY_MODE=mock`으로 돌며 네트워크·연구실 서버가 필요 없습니다.
 
 ## 한계와 다음 단계
 
 - 지금은 **방 하나를 보는 동안 그 방만** 폴링합니다. 여러 방을 동시에 열어두는 UI는 없습니다(서버는 여러 room WebSocket을 이미 지원).
-- 알림(APNs/Web Push)은 없습니다. `blocked` 발생을 폰 밖에서 알려면 Web Push 또는 텔레그램 봇을 추가하면 됩니다.
+- 알림은 **상태 전이만** 알립니다. 5분 사이에 지나가 버린 짧은 변화나 새로 생긴 에이전트가 바로 `blocked`인 경우는 다음 전이까지 기다립니다. 주기를 짧게 하고 싶으면 `NOTIFY_POLL_INTERVAL`을 줄이되 서버 부하를 봐야 합니다.
+- Web Push는 HTTPS + 홈 화면 PWA에서만 동작합니다(iOS 16.4+). Tailscale의 HTTP 주소로는 채팅은 되지만 알림은 켜지지 않습니다.
 - herdr의 `--wait` 옵션은 쓰지 않습니다. 폴링이 상태를 따라가므로 요청이 오래 붙잡히지 않습니다.
 - 터미널 화면은 `recent-unwrapped` 윈도우의 **추가분(delta)** 으로 저장합니다. 에이전트 TUI가 화면을 크게 다시 그리면 같은 줄이 한 번 더 보일 수 있습니다(대화 기록 손실은 없음).
 - 라즈베리파이 5에서 `asyncssh`는 ARM64 휠로 설치됩니다. 휠이 없으면 `pip`가 빌드 툴체인을 요구할 수 있습니다(`build-essential`, `libssl-dev`).

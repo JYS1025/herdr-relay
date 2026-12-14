@@ -18,7 +18,7 @@ from typing import Any, Iterable, Tuple
 
 from .herdr import HerdrAgent, diff_append, split_chunks
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at REAL NOT NULL
 );
 """
 
@@ -436,6 +443,20 @@ class Database:
                 ).fetchone()
         return int(row[0]) if row else 0
 
+    def last_agent_output(self, agent_id: str) -> str | None:
+        """The newest agent output for a room, for a notification body.
+
+        Notifications are built from what a poll already stored: the watcher
+        must never issue a `read` just to fill in a body line.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT content FROM messages WHERE agent_id = ? AND role = 'agent' "
+                "ORDER BY id DESC LIMIT 1",
+                (agent_id,),
+            ).fetchone()
+        return str(row["content"]) if row else None
+
     # ----------------------------------------------------------------- events
     def record_event(
         self, agent_id: str | None, kind: str, detail: Any, now: float | None = None
@@ -466,13 +487,80 @@ class Database:
         self.record_event(agent_id, "approval", {"action": action, "key": key}, now=now)
         return message
 
+    # ------------------------------------------------------- push subscriptions
+    def add_push_subscription(
+        self,
+        endpoint: str,
+        p256dh: str,
+        auth: str,
+        now: float | None = None,
+    ) -> bool:
+        """Store a browser subscription; True when the endpoint is new.
+
+        The same phone re-subscribes with the same endpoint after a permission
+        toggle, so an existing row is refreshed in place (its ``created_at``
+        stays, which keeps the row's age honest).
+        """
+        now = time.time() if now is None else now
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT 1 FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            ).fetchone()
+            self._conn.execute(
+                """
+                INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(endpoint) DO UPDATE SET
+                    p256dh = excluded.p256dh,
+                    auth = excluded.auth
+                """,
+                (endpoint, p256dh, auth, now),
+            )
+            self._conn.commit()
+        return existing is None
+
+    def remove_push_subscription(self, endpoint: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def push_subscriptions(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT endpoint, p256dh, auth, created_at FROM push_subscriptions "
+                "ORDER BY created_at"
+            ).fetchall()
+        return [
+            {
+                "endpoint": row["endpoint"],
+                "p256dh": row["p256dh"],
+                "auth": row["auth"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
+    def count_push_subscriptions(self) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM push_subscriptions"
+            ).fetchone()
+        return int(row[0]) if row else 0
+
     # ------------------------------------------------------------------ stats
     def stats(self) -> dict[str, Any]:
         with self._lock:
             agents = self._conn.execute("SELECT COUNT(*) FROM agents").fetchone()[0]
             messages = self._conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+            subscriptions = self._conn.execute(
+                "SELECT COUNT(*) FROM push_subscriptions"
+            ).fetchone()[0]
         return {
             "agents": int(agents),
             "messages": int(messages),
+            "subscriptions": int(subscriptions),
             "journal_mode": self.journal_mode,
         }

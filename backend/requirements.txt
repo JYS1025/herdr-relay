@@ -4,3 +4,4 @@ asyncssh==2.24.2
 pydantic-settings==2.16.4
 pytest==9.2.0
 httpx==0.29.0
+pywebpush==2.5.0

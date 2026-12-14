@@ -36,6 +36,13 @@ from .config import (
 from .db import Database
 from .herdr import HerdrClient, HerdrError
 from .poller import LiveHub, Poller
+from .push import (
+    NotificationWatcher,
+    Notifier,
+    PushService,
+    notification_payload,
+    parse_subscription,
+)
 from .ssh_client import TransportError, create_transport
 
 log = logging.getLogger("herdr_relay")
@@ -67,6 +74,15 @@ class KeyBody(BaseModel):
     key: str = Field(default="")
 
 
+class PushSubscribeBody(BaseModel):
+    endpoint: str = Field(default="", max_length=2048)
+    keys: dict[str, str] = Field(default_factory=dict)
+
+
+class PushEndpointBody(BaseModel):
+    endpoint: str = Field(default="", max_length=2048)
+
+
 def create_app(
     settings: Settings | None = None, transport: Any | None = None
 ) -> FastAPI:
@@ -79,6 +95,9 @@ def create_app(
         client = HerdrClient(transport_impl, settings)
         hub = LiveHub()
         poller = Poller(settings, client, db, hub)
+        push = PushService(settings, db)
+        notifier = Notifier(settings, db, push, hub)
+        watcher = NotificationWatcher(settings, poller, notifier)
 
         app.state.settings = settings
         app.state.db = db
@@ -86,13 +105,18 @@ def create_app(
         app.state.client = client
         app.state.hub = hub
         app.state.poller = poller
+        app.state.push = push
+        app.state.notifier = notifier
+        app.state.watcher = watcher
         app.state.started_at = time.time()
 
         await poller.start()
+        await watcher.start()
         log.info("herdr-relay %s started in %s mode", __version__, settings.relay_mode)
         try:
             yield
         finally:
+            await watcher.stop()
             await poller.stop()
             await transport_impl.close()
             db.close()
@@ -128,6 +152,7 @@ def create_app(
             "uptime_s": round(time.time() - state.started_at, 1),
             "db": state.db.stats(),
             "poller": state.poller.stats(),
+            "notifications": state.watcher.stats(),
             "allowlist": sorted(ALLOWED_SUBCOMMANDS),
         }
         if probe:
@@ -160,6 +185,61 @@ def create_app(
     async def refresh(request: Request):
         agents = await request.app.state.poller.refresh_agents()
         return {"ok": True, "agents": agents}
+
+    # ------------------------------------------------------------- Web Push
+    def push_service(request: Request) -> PushService:
+        service: PushService = request.app.state.push
+        if not service.available:
+            raise HTTPException(
+                status_code=503,
+                detail=f"push unavailable: {service.error or 'unknown reason'}",
+            )
+        return service
+
+    @api.get("/push/vapid-public-key")
+    async def vapid_public_key(request: Request):
+        return {"public_key": push_service(request).public_key}
+
+    @api.post("/push/subscribe")
+    async def push_subscribe(request: Request, body: PushSubscribeBody):
+        service = push_service(request)
+        try:
+            endpoint, p256dh, auth = parse_subscription(body.endpoint, body.keys)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        created = service.subscribe(endpoint, p256dh, auth)
+        request.app.state.db.record_event(None, "push_subscribe", {"created": created})
+        return {"ok": True, "created": created, "subscriptions": service.count()}
+
+    @api.post("/push/unsubscribe")
+    async def push_unsubscribe(request: Request, body: PushEndpointBody):
+        service = request.app.state.push
+        endpoint = (body.endpoint or "").strip()
+        if not endpoint or len(endpoint) > 2048:
+            raise HTTPException(status_code=400, detail="endpoint is required")
+        removed = service.unsubscribe(endpoint)
+        request.app.state.db.record_event(None, "push_unsubscribe", {"removed": removed})
+        return {"ok": True, "removed": removed, "subscriptions": service.count()}
+
+    @api.post("/push/test")
+    async def push_test(request: Request):
+        service = push_service(request)
+        payload = notification_payload(
+            {
+                "id": "push-test",
+                "display_name": "HERDR",
+                "server": "",
+                "status": "idle",
+            },
+            "done",
+            "알림이 도착했습니다. 이 알림이 보이면 설정이 끝난 거예요.",
+        )
+        payload["title"] = "HERDR · 알림 테스트"
+        payload["tag"] = "herdr-test"
+        payload["url"] = "/frontend/"
+        payload["agentId"] = None
+        result = await service.send_all(payload)
+        return {"ok": True, **result}
 
     @api.get("/agents/{agent_id}/messages")
     async def messages(

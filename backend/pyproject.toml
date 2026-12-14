@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "asyncssh>=2.14",
     "pydantic-settings>=2.4",
+    "pywebpush>=2.0",
 ]
 
 [project.optional-dependencies]

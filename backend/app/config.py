@@ -13,7 +13,7 @@ import shlex
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Sequence
+from typing import Any, Literal, Sequence
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -220,12 +220,37 @@ class Settings(BaseSettings):
     history_limit: int = 300
     max_prompt_chars: int = 8000
 
+    # --- Web Push notifications ------------------------------------------
+    # Seconds between two background `herdr agent list` calls. 300 keeps the
+    # server load negligible; 0 turns the watcher off (nothing is pushed).
+    notify_poll_interval: int = 300
+    # Optional fixed VAPID identity. Left empty, a pair is generated once into
+    # data/vapid.json beside the SQLite cache.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    # Contact the push service may use: a mailto: or https: URL.
+    vapid_subject: str = ""
+
     @field_validator("herdr_bin")
     @classmethod
     def _validate_herdr_bin(cls, value: str) -> str:
         if not HERDR_BIN_RE.fullmatch(value or "") or ".." in Path(value).parts:
             raise ValueError("HERDR_BIN must be a plain binary name or path")
         return value
+
+    @field_validator("notify_poll_interval", mode="before")
+    @classmethod
+    def _validate_notify_interval(cls, value: Any) -> int:
+        text = str(value).strip() if value is not None else ""
+        if text == "":
+            return 300
+        try:
+            seconds = int(text)
+        except ValueError as exc:
+            raise ValueError("NOTIFY_POLL_INTERVAL must be a whole number of seconds") from exc
+        if seconds < 0:
+            raise ValueError("NOTIFY_POLL_INTERVAL must be 0 or more seconds")
+        return seconds
 
     @field_validator("relay_mode", mode="before")
     @classmethod
@@ -246,6 +271,15 @@ class Settings(BaseSettings):
         if not path.is_absolute():
             path = REPO_ROOT / path
         return path
+
+    @property
+    def vapid_key_path(self) -> Path:
+        """Where an auto-generated VAPID keypair lives (beside the cache)."""
+        return self.db_path.parent / "vapid.json"
+
+    @property
+    def notify_enabled(self) -> bool:
+        return int(self.notify_poll_interval) > 0
 
     @property
     def servers(self) -> list[ServerSpec]:
