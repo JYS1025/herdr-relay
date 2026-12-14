@@ -104,6 +104,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  touch-action: none;
   background: var(--list-canvas);
   color: var(--label);
   font-family: var(--font-ui);
@@ -151,6 +152,7 @@ textarea:focus-visible {
   height: var(--vv-height, 100%);
   transform: translate3d(0, var(--vv-top, 0px), 0);
   overflow: hidden;
+  touch-action: none;
 }
 
 .view {
@@ -174,6 +176,7 @@ textarea:focus-visible {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+  touch-action: pan-y;
   padding: calc(env(safe-area-inset-top) + 56px) 0 calc(env(safe-area-inset-bottom) + 32px);
   scrollbar-width: none;
 }
@@ -754,6 +757,7 @@ textarea:focus-visible {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -973,6 +977,7 @@ textarea:focus-visible {
   padding: 9px 10px 10px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.5;
@@ -1003,6 +1008,7 @@ textarea:focus-visible {
 .tbl-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
   border-radius: 9px;
   border: 0.5px solid var(--hairline);
   background: var(--card-bg);

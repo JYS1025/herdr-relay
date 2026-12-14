@@ -2136,6 +2136,21 @@ window.addEventListener(
   },
   { passive: true }
 );
+let inputTapY = 0;
+el.input.addEventListener(
+  "touchstart",
+  (event) => {
+    if (event.touches.length === 1) inputTapY = event.touches[0].clientY;
+  },
+  { passive: true }
+);
+el.input.addEventListener("touchend", (event) => {
+  if (document.activeElement === el.input || !event.changedTouches.length) return;
+  if (Math.abs(event.changedTouches[0].clientY - inputTapY) > 10) return;
+  event.preventDefault();
+  el.input.focus({ preventScroll: true });
+  syncKeyboardBurst();
+});
 el.input.addEventListener("focus", syncKeyboardBurst);
 el.input.addEventListener("blur", syncKeyboardBurst);
 
