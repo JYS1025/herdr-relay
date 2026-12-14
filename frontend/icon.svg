@@ -1,14 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Agent Core & Orbit Satellite. Geometry matches the raster master
+       (tmp/flat-icon-2.png): ring outer edge at r=131, stroke 9, a 34px
+       clearance around the satellite, white core r=52.5, blue satellite r=23. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#101725"/>
-      <stop offset="1" stop-color="#0b0e14"/>
-    </linearGradient>
+    <mask id="orbit-gap">
+      <rect width="512" height="512" fill="#FFFFFF" />
+      <circle cx="348.6" cy="163.4" r="34" fill="#000000" />
+    </mask>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <rect x="96" y="104" width="320" height="240" rx="34" fill="none" stroke="#4c8dff" stroke-width="22"/>
-  <path d="M168 344 L168 412 L246 344 Z" fill="#4c8dff"/>
-  <circle cx="176" cy="224" r="18" fill="#8d97ab"/>
-  <circle cx="256" cy="224" r="18" fill="#8d97ab"/>
-  <circle cx="336" cy="224" r="18" fill="#f2a13c"/>
+
+  <rect width="512" height="512" rx="115" fill="#0C0C0E" />
+
+  <g mask="url(#orbit-gap)">
+    <circle cx="256" cy="256" r="126.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="9" />
+  </g>
+
+  <circle cx="256" cy="256" r="52.5" fill="#FFFFFF" />
+  <circle cx="348.6" cy="163.4" r="23" fill="#0A84FF" />
 </svg>

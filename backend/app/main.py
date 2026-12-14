@@ -432,13 +432,31 @@ def create_app(
             headers={"Service-Worker-Allowed": "/"},
         )
 
+    # Icons: one raster file per size, all full-bleed squares (no transparency,
+    # no rounded corners) so iOS can apply its own squircle mask. The SVG is the
+    # vector form used for browser tabs.
+    ICON_CACHE = {"Cache-Control": "public, max-age=86400"}
+    PNG_ICONS = {"180", "192", "512"}
+
     @app.get("/icon.svg", include_in_schema=False)
     async def icon():
-        return FileResponse(FRONTEND_DIR / "icon.svg", media_type="image/svg+xml")
+        return FileResponse(
+            FRONTEND_DIR / "icon.svg", media_type="image/svg+xml", headers=ICON_CACHE
+        )
 
     @app.get("/apple-touch-icon.png", include_in_schema=False)
     async def apple_icon():
-        return FileResponse(FRONTEND_DIR / "icon-180.png", media_type="image/png")
+        return FileResponse(
+            FRONTEND_DIR / "apple-touch-icon.png", media_type="image/png", headers=ICON_CACHE
+        )
+
+    @app.get("/icon-{size}.png", include_in_schema=False)
+    async def png_icon(size: str):
+        if size not in PNG_ICONS:
+            raise HTTPException(status_code=404)
+        return FileResponse(
+            FRONTEND_DIR / f"icon-{size}.png", media_type="image/png", headers=ICON_CACHE
+        )
 
     if Path(FRONTEND_DIR).is_dir():
         app.mount(

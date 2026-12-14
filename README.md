@@ -96,7 +96,8 @@ herdr-relay/
 │       └── __main__.py         # `python -m app` 실행 진입점
 ├── frontend/                   # 빌드 없는 모바일 PWA
 │   ├── index.html · app.js · styles.css
-│   ├── manifest.json · sw.js · icon.svg · icon-180.png
+│   ├── manifest.json · sw.js · icon.svg
+│   ├── apple-touch-icon.png · icon-180.png · icon-192.png · icon-512.png
 ├── infra/
 │   ├── scripts/setup-pi.sh     # openconnect·vpn-slice·venv 설치
 │   ├── scripts/test-kvpn.sh    # KVPN+SSH+herdr 단발 검증

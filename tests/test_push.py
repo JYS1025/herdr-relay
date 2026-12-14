@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import stat
 import time
 
@@ -715,7 +716,8 @@ def test_the_frontend_ships_the_push_and_native_feel_hooks(client):
     assert 'addEventListener("push"' in service_worker
     assert 'addEventListener("notificationclick"' in service_worker
     assert "showNotification" in service_worker
-    assert "herdr-relay-v8" in service_worker
+    # Cache name carries a version suffix; bumping it is how a shell update lands.
+    assert re.search(r'const CACHE = "herdr-relay-v\d+"', service_worker)
 
     css = client.get("/frontend/styles.css").text
     assert "--kb-inset" in css

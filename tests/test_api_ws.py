@@ -181,8 +181,25 @@ def test_frontend_assets_are_served(client):
     assert index.status_code == 200
     assert "HERDR" in index.text
 
-    for path in ("/frontend/app.js", "/frontend/styles.css", "/manifest.json", "/sw.js", "/icon.svg"):
+    for path in (
+        "/frontend/app.js",
+        "/frontend/styles.css",
+        "/manifest.json",
+        "/sw.js",
+        "/icon.svg",
+        "/apple-touch-icon.png",
+        "/icon-180.png",
+        "/icon-192.png",
+        "/icon-512.png",
+    ):
         assert client.get(path).status_code == 200, path
+
+    for path in ("/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"):
+        response = client.get(path)
+        assert response.headers["content-type"] == "image/png", path
+        assert response.content[:8] == b"\x89PNG\r\n\x1a\n", path
+
+    assert client.get("/icon-256.png").status_code == 404
 
     redirect = client.get("/", follow_redirects=False)
     assert redirect.status_code == 307
