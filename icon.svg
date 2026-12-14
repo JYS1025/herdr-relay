@@ -1,20 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Agent Core & Orbit Satellite. Geometry matches the raster master
-       (tmp/flat-icon-2.png): ring outer edge at r=131, stroke 9, a 34px
-       clearance around the satellite, white core r=52.5, blue satellite r=23. -->
-  <defs>
-    <mask id="orbit-gap">
-      <rect width="512" height="512" fill="#FFFFFF" />
-      <circle cx="348.6" cy="163.4" r="34" fill="#000000" />
-    </mask>
-  </defs>
-
-  <rect width="512" height="512" rx="115" fill="#0C0C0E" />
-
-  <g mask="url(#orbit-gap)">
-    <circle cx="256" cy="256" r="126.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="9" />
+  <!-- HERDR Relay: relay core (white) with three agent arms sweeping around it.
+       Full-bleed square: iOS, Android and the browser apply their own corner mask,
+       so the deep navy runs to every edge. Geometry is 3-fold symmetric about
+       (256,256); each arm is one circular arc (r=64.26) with a round node.
+       Palette: #11182B navy, #2660EA royal blue, #09B4D2 cyan. -->
+  <title>HERDR Relay</title>
+  <rect width="512" height="512" fill="#11182B"/>
+  <g fill="none" stroke-width="27.16" stroke-linecap="round">
+    <path d="M261.44 114.56 A64.26 64.26 0 0 1 290.40 238.81" stroke="#2660EA"/>
+    <path d="M375.77 331.43 A64.26 64.26 0 0 1 253.68 294.38" stroke="#09B4D2"/>
+    <path d="M130.79 322.01 A64.26 64.26 0 0 1 223.92 234.80" stroke="#09B4D2"/>
   </g>
-
-  <circle cx="256" cy="256" r="52.5" fill="#FFFFFF" />
-  <circle cx="348.6" cy="163.4" r="23" fill="#0A84FF" />
+  <circle cx="256.00" cy="101.86" r="40.46" fill="#2660EA"/>
+  <circle cx="389.49" cy="333.07" r="40.46" fill="#09B4D2"/>
+  <circle cx="122.51" cy="333.07" r="40.46" fill="#09B4D2"/>
+  <circle cx="256.00" cy="256.00" r="54.51" fill="#FFFFFF"/>
 </svg>
