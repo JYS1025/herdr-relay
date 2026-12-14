@@ -1743,6 +1743,8 @@ function syncKeyboardInset() {
     root.style.removeProperty("--kb-inset-bottom");
   }
   root.style.setProperty("--kb-inset", "0px");
+  if (document.documentElement.scrollTop !== 0) document.documentElement.scrollTop = 0;
+  if (document.body.scrollTop !== 0) document.body.scrollTop = 0;
   if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
 }
 
@@ -1755,14 +1757,20 @@ function scheduleKeyboardSync() {
   });
 }
 
+let kbBurstRaf = 0;
 function syncKeyboardBurst() {
-  scheduleKeyboardSync();
-  window.setTimeout(scheduleKeyboardSync, 60);
-  window.setTimeout(scheduleKeyboardSync, 160);
-  window.setTimeout(() => {
-    scheduleKeyboardSync();
-    if (state.roomId && isNearBottom()) scrollToBottom();
-  }, 320);
+  if (kbBurstRaf) cancelAnimationFrame(kbBurstRaf);
+  const start = performance.now();
+  const tick = (now) => {
+    syncKeyboardInset();
+    if (now - start < 450) {
+      kbBurstRaf = requestAnimationFrame(tick);
+    } else {
+      kbBurstRaf = 0;
+      if (state.roomId && isNearBottom()) scrollToBottom();
+    }
+  };
+  kbBurstRaf = requestAnimationFrame(tick);
 }
 
 /* ------------------------------------------- interactive swipe back
